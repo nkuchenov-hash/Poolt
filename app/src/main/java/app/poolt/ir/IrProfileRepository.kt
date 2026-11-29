@@ -77,7 +77,7 @@ class IrProfileRepository(private val context: Context) {
     private fun saveDownloadedProfile(profile: IrProfile) {
         val existing = prefs.getString(KEY_DOWNLOADED, null)
             ?.let { runCatching { parse(it) }.getOrDefault(emptyList()) }.orEmpty()
-        val merged = (existing.filterNot { it.id == profile.id } + profile).takeLast(100)
+        val merged = (existing.filterNot { it.id == profile.id } + profile)
         val root = JSONObject()
         root.put("schema", 1)
         val profiles = org.json.JSONArray()
@@ -156,7 +156,7 @@ class IrProfileRepository(private val context: Context) {
                 device = dev
                 subDevice = sub
             }
-            if (proto == protocol) commands.putIfAbsent(command, function)
+            if (proto == protocol && dev == device && sub == subDevice) commands.putIfAbsent(command, function)
         }
 
         val resolved = protocol ?: error("Протокол этого код-сета пока не поддерживается")

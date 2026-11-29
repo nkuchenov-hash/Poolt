@@ -34,7 +34,7 @@ import app.poolt.ir.IrProfile
 private val red = Color(0xFFE6263E)
 private val muted = Color(0xFFB8B6C0)
 private val tile = Color(0xFF24232B)
-private val popularBrands = listOf("LG", "Samsung", "Sony", "Philips", "TCL", "Hisense", "Xiaomi")
+private val popularBrands = listOf("LG", "Samsung", "Sony", "Philips", "Haier", "TCL", "Hisense", "Xiaomi")
 
 private data class TrialCandidate(
     val key: String,
@@ -49,6 +49,7 @@ private fun canonicalBrand(text: String): String = when (text.trim().lowercase()
     "сони" -> "Sony"
     "филипс" -> "Philips"
     "панасоник" -> "Panasonic"
+    "хаер", "хайер" -> "Haier"
     "ксиаоми", "сяоми" -> "Xiaomi"
     else -> text.trim()
 }
@@ -71,6 +72,8 @@ private fun irCandidates(state: MainUiState, brandInput: String, modelInput: Str
             RemoteCommand.POWER in it.commands
     }.sortedWith(
         compareByDescending<IrProfile> { model.isNotEmpty() && modelToken(it.model).contains(model) }
+            .thenByDescending { p -> listOf(RemoteCommand.UP, RemoteCommand.DOWN, RemoteCommand.LEFT, RemoteCommand.RIGHT, RemoteCommand.OK).count { it in p.commands } }
+            .thenByDescending { it.commands.size }
             .thenByDescending { it.id.endsWith(".generic") }
     ).map {
         TrialCandidate("profile:" + it.id, it.model, profile = it)
@@ -406,11 +409,12 @@ private fun EasyDeviceRow(device: Device, state: MainUiState, vm: MainViewModel)
 
 @Composable
 private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
-    var brand by rememberSaveable { mutableStateOf("") }
-    var model by rememberSaveable { mutableStateOf("") }
+    var brand by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.brand.orEmpty() else "") }
+    var model by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.irUserModels[state.selectedIrProfile?.id].orEmpty() else "") }
     var current by rememberSaveable { mutableIntStateOf(0) }
     var started by rememberSaveable { mutableStateOf(false) }
     var confirmed by rememberSaveable { mutableStateOf(false) }
+    var lastTest by remember { mutableStateOf<RemoteCommand?>(null) }
 
     val options = remember(state.irCatalog, state.irProfiles, brand, model) {
         irCandidates(state, brand, model)
@@ -423,6 +427,7 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
         if (option == null) return
         started = true
         confirmed = false
+        lastTest = null
         if (option.profile != null) {
             vm.testIrProfile(option.profile)
             vm.sendIrTestCommand(RemoteCommand.POWER)
@@ -522,7 +527,7 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            if (confirmed) "Сохраните этот пульт или проверьте другие кнопки."
+            if (confirmed) "Проверьте громкость и все направления джойстика. Если они не работают, попробуйте следующий вариант."
             else "Наведите телефон на ТВ и проверьте питание.",
             fontSize = 16.sp, color = muted, lineHeight = 22.sp
         )
@@ -560,24 +565,22 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
                     ) { Text("Нет, дальше", fontSize = 15.sp) }
                 }
             } else {
-                PickerPrimary(
-                    title = "Сохранить пульт",
-                    icon = Icons.Default.Check
-                ) { vm.confirmIrTrial() }
-                Spacer(Modifier.height(15.dp))
-                Text("Проверить другие кнопки", fontSize = 16.sp, color = muted)
-                Spacer(Modifier.height(9.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        RemoteCommand.OK to "OK",
-                        RemoteCommand.VOLUME_UP to "VOL+",
-                        RemoteCommand.BACK to "Назад"
-                    ).forEach { (cmd, label) ->
-                        OutlinedButton(
-                            onClick = { vm.sendIrTestCommand(cmd) },
-                            enabled = state.irTrialProfile?.commands?.containsKey(cmd) == true,
-                            modifier = Modifier.weight(1f)
-                        ) { Text(label, fontSize = 14.sp) }
+                val profile = state.irTrialProfile
+                if (profile != null) {
+                    Text("Код-набор: " + profile.model, fontSize = 13.sp, color = muted)
+                    IrCheckControls(profile, state.irChecks[profile.id].orEmpty(), lastTest,
+                        onSend = { cmd -> lastTest = cmd; vm.sendIrTestCommand(cmd) },
+                        onAnswer = { cmd, works -> vm.recordIrCheck(profile.id, cmd, works); lastTest = null })
+                    val navigation = listOf(RemoteCommand.UP, RemoteCommand.DOWN, RemoteCommand.LEFT, RemoteCommand.RIGHT, RemoteCommand.OK)
+                    val checks = state.irChecks[profile.id].orEmpty()
+                    val fullNav = navigation.all { checks[it] == true }
+                    Text(if (fullNav) "Джойстик подтверждён" else "Джойстик не подтверждён — пульт может работать частично.",
+                        fontSize = 13.sp, color = if (fullNav) Color(0xFF66CF95) else muted)
+                    Spacer(Modifier.height(12.dp))
+                    PickerPrimary(title = if (fullNav) "Сохранить пульт" else "Сохранить частично",
+                        icon = Icons.Default.Check) { vm.confirmIrTrial(model) }
+                    TextButton(onClick = { next() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Другой код-набор", fontSize = 15.sp)
                     }
                 }
             }

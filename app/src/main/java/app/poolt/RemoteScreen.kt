@@ -65,6 +65,7 @@ fun RemoteScreen(vm: MainViewModel) {
         if (state.keyboardSession > 0) keyboardOpen = true
     }
     var showAppSettings by rememberSaveable { mutableStateOf(false) }
+    var showIrSettings by rememberSaveable { mutableStateOf(false) }
     var useTouchpad by remember(state.selected?.id) { mutableStateOf(false) }
     val isLgWifi = state.mode == ControlMode.WIFI &&
         state.selected?.driverId == "lg.webos"
@@ -115,7 +116,10 @@ fun RemoteScreen(vm: MainViewModel) {
                     ControlMode.WIFI -> state.selected?.isOnline == true
                 }
                 val selectedName = when (state.mode) {
-                    ControlMode.IR -> state.selectedIrProfile?.let { "${it.brand} · ИК" }
+                    ControlMode.IR -> state.selectedIrProfile?.let { p ->
+                        val model = state.irUserModels[p.id]?.takeIf { it.isNotBlank() }
+                        if (model != null) "${p.brand} · $model" else "${p.brand} · ${p.model}"
+                    }
                     ControlMode.WIFI -> state.selected?.let {
                         it.brand?.let { brand ->
                             if (it.name.startsWith(brand, true)) it.name
@@ -124,14 +128,14 @@ fun RemoteScreen(vm: MainViewModel) {
                     }
                 } ?: "Выбрать телевизор"
                 Row(
-                    Modifier.widthIn(max = 300.dp)
+                    Modifier.fillMaxWidth()
                         .heightIn(min = 41.dp)
                         .clip(RoundedCornerShape(21.dp))
                         .background(Brush.verticalGradient(listOf(
                             Color(0xFF272027), Color(0xFF17141A)
                         )))
                         .border(1.dp, Color(0xFF5E404A), RoundedCornerShape(21.dp))
-                        .clickable { feedback(); vm.openPicker() }
+                        .clickable { feedback(); if (state.mode == ControlMode.IR && state.selectedIrProfile != null) showIrSettings = true else vm.openPicker() }
                         .padding(start = 14.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -149,8 +153,16 @@ fun RemoteScreen(vm: MainViewModel) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Default.KeyboardArrowDown, "Выбрать телевизор",
+                    Icon(Icons.Default.KeyboardArrowDown, "Управление выбранным пультом",
                         modifier = Modifier.size(20.dp), tint = SoftText)
+                }
+                if (state.mode == ControlMode.IR && state.selectedIrProfile != null) {
+                    Text("ИК · " + if (state.irVerified) "Питание подтверждено" else "Не проверен",
+                        color = SoftText, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp, top = 5.dp))
+                }
+                if (state.mode == ControlMode.IR && state.irCommandError.isNotBlank()) {
+                    Text(state.irCommandError, color = Color(0xFFFFB9B6), fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 5.dp))
                 }
             }
         }
@@ -338,6 +350,14 @@ fun RemoteScreen(vm: MainViewModel) {
 
     if (keyboardOpen) {
         TvKeyboardSheet(state = state, vm = vm, onDismiss = { keyboardOpen = false })
+    }
+
+    if (showIrSettings && state.selectedIrProfile != null) {
+        ModalBottomSheet(onDismissRequest = { showIrSettings = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF17171B), contentColor = White) {
+            CurrentIrRemotePanel(state, vm, onClose = { showIrSettings = false })
+        }
     }
 
     if (showAppSettings) {

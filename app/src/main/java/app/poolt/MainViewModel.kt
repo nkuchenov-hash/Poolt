@@ -37,6 +37,10 @@ data class MainUiState(
     val irProfiles: List<IrProfile> = emptyList(),
     val selectedIrProfile: IrProfile? = null,
     val irVerified: Boolean = false,
+    val irUserModels: Map<String, String> = emptyMap(),
+    val irChecks: Map<String, Map<RemoteCommand, Boolean>> = emptyMap(),
+    val irCommandError: String = "",
+    val irPickerPrefill: Boolean = false,
     val irCatalog: List<IrCatalogEntry> = emptyList(),
     val irQuery: String = "",
     val isLoadingIrCatalog: Boolean = false,
@@ -98,6 +102,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             savedIrProfileIds = selectionPrefs.getStringSet("saved_ir_profiles", emptySet())?.toSet() ?: emptySet(),
             irAvailable = irTransmitter.hasEmitter,
             irProfiles = initialProfiles,
+            irUserModels = selectionPrefs.all.filterKeys { it.startsWith("ir_model:") }
+                .mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("ir_model:") to it } }.toMap(),
+            irChecks = selectionPrefs.all.filterKeys { it.startsWith("ir_checks:") }
+                .mapNotNull { (k, v) -> (v as? Set<*>)?.let { values ->
+                    k.removePrefix("ir_checks:") to values.mapNotNull { raw ->
+                        val parts = (raw as? String)?.split("=") ?: return@mapNotNull null
+                        val cmd = runCatching { RemoteCommand.valueOf(parts[0]) }.getOrNull()
+                        if (cmd != null && parts.size == 2) cmd to (parts[1] == "true") else null
+                    }.toMap()
+                } }.toMap(),
             selectedIrProfile = null,
             mode = if (selectionPrefs.getString("mode", "IR") == "WIFI") ControlMode.WIFI else ControlMode.IR,
             irCatalog = runCatching { irRepository.cachedIrdbIndex() }.getOrDefault(emptyList()),
@@ -224,8 +238,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val currentId = _state.value.selectedIrProfile?.id
                 _state.value = _state.value.copy(
                     irProfiles = profiles,
-                    selectedIrProfile = profiles.firstOrNull { it.id == currentId },
-                    irVerified = profiles.any { it.id == currentId } && _state.value.irVerified
+                    selectedIrProfile = profiles.firstOrNull { it.id == currentId } ?: _state.value.selectedIrProfile,
+                    irVerified = _state.value.irVerified
                 )
             }
         }
@@ -326,8 +340,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPicker() {
-        _state.value = _state.value.copy(showDevicePicker = true)
+        _state.value = _state.value.copy(showDevicePicker = true, irPickerPrefill = false)
         if (_state.value.irCatalog.isEmpty()) loadWorldwideIrCatalog()
+    }
+
+    fun openIrReconfigure() {
+        clearIrTrial()
+        _state.value = _state.value.copy(showDevicePicker = true, irPickerPrefill = true)
+    }
+
+    fun setIrUserModel(profileId: String, model: String) {
+        val value = model.trim()
+        selectionPrefs.edit().putString("ir_model:" + profileId, value).apply()
+        _state.value = _state.value.copy(irUserModels = _state.value.irUserModels + (profileId to value))
+    }
+
+    fun recordIrCheck(profileId: String, command: RemoteCommand, works: Boolean) {
+        val checks = _state.value.irChecks[profileId].orEmpty() + (command to works)
+        selectionPrefs.edit().putStringSet("ir_checks:" + profileId,
+            checks.map { (cmd, ok) -> cmd.name + "=" + ok }.toSet()).apply()
+        _state.value = _state.value.copy(irChecks = _state.value.irChecks + (profileId to checks))
+    }
+
+    fun forgetIrProfile(profile: IrProfile) {
+        val remaining = _state.value.savedIrProfileIds - profile.id
+        val editor = selectionPrefs.edit().putStringSet("saved_ir_profiles", remaining)
+        val active = _state.value.selectedIrProfile?.id == profile.id
+        if (active) editor.remove("selected_ir").remove("verified_ir")
+        editor.apply()
+        _state.value = _state.value.copy(savedIrProfileIds = remaining,
+            selectedIrProfile = if (active) null else _state.value.selectedIrProfile,
+            irVerified = if (active) false else _state.value.irVerified, irCommandError = "")
     }
 
     fun setIrQuery(value: String) {
@@ -432,8 +475,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun withContextSafeIrSend(profile: IrProfile, command: RemoteCommand): Result<Unit> =
         irTransmitter.send(profile, command)
 
-    fun confirmIrTrial() {
+    fun confirmIrTrial(model: String = "") {
         val profile = _state.value.irTrialProfile ?: return
+        if (!_state.value.irPowerTestSent) return
+        if (model.isNotBlank()) setIrUserModel(profile.id, model)
+        recordIrCheck(profile.id, RemoteCommand.POWER, true)
         selectionPrefs.edit().putString("selected_ir", profile.id)
             .putString("verified_ir", profile.id).putString("mode", "IR").apply()
         val merged = _state.value.irProfiles.filterNot { it.id == profile.id } + profile
@@ -679,12 +725,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sendIr(command: RemoteCommand) {
         val profile = _state.value.selectedIrProfile ?: run {
-            _state.value = _state.value.copy(connectionMessage = "Выберите ИК-профиль")
+            _state.value = _state.value.copy(connectionMessage = "Выберите ИК-профиль", irCommandError = "Выберите ИК-профиль")
             return
         }
         val result = irTransmitter.send(profile, command)
         _state.value = _state.value.copy(
             lastCommand = if (result.isSuccess) command else _state.value.lastCommand,
+            irCommandError = if (result.isSuccess) "" else (result.exceptionOrNull()?.message ?: "Ошибка ИК"),
             connectionMessage = if (result.isSuccess) "ИК-команда отправлена" else (result.exceptionOrNull()?.message ?: "Ошибка ИК")
         )
     }
