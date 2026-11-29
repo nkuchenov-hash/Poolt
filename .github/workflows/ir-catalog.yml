@@ -1,0 +1,30 @@
+name: Refresh worldwide IR catalog
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/update-ir-catalog.py', '.github/workflows/ir-catalog.yml']
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: write
+concurrency:
+  group: worldwide-ir-catalog
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch official Flipper database
+        run: git clone --depth 1 --branch dev https://github.com/flipperdevices/IRDB.git "$RUNNER_TEMP/flipper-irdb"
+      - name: Convert and validate compatible profiles
+        run: python3 scripts/update-ir-catalog.py "$RUNNER_TEMP/flipper-irdb"
+      - name: Publish catalog and offline snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ir/catalog.json app/src/main/assets/ir_catalog.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Refresh worldwide IR profiles"
+          git push origin HEAD:main

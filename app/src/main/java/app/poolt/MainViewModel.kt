@@ -338,13 +338,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.isLoadingIrCatalog) return
         viewModelScope.launch {
             _state.value = _state.value.copy(isLoadingIrCatalog = true)
-            val result = withContext(Dispatchers.IO) { irRepository.fetchIrdbIndex() }
+            val (profiles, result) = withContext(Dispatchers.IO) {
+                val profiles = irRepository.refresh()
+                profiles to irRepository.fetchIrdbIndex()
+            }
+            val updated = profiles.getOrElse { _state.value.irProfiles }
             _state.value = _state.value.copy(
                 isLoadingIrCatalog = false,
+                irProfiles = updated,
                 irCatalog = result.getOrElse { _state.value.irCatalog },
-                connectionMessage = if (result.isSuccess)
-                    "Мировой ИК-каталог загружен: " + result.getOrThrow().size + " код-сетов"
-                else "Не удалось обновить мировой каталог: " + (result.exceptionOrNull()?.message ?: "ошибка")
+                connectionMessage = if (profiles.isSuccess || result.isSuccess)
+                    "ИК-каталог обновлён: " + updated.size + " локальных профилей"
+                else "Не удалось обновить каталог. Сохранённые профили доступны."
             )
         }
     }
