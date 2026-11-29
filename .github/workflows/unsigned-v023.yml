@@ -1,6 +1,11 @@
 name: Pooltophone manual unsigned build
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - '.github/workflows/unsigned-v023.yml'
   workflow_dispatch:
 
 permissions:

@@ -81,10 +81,10 @@ fun RemoteScreen(vm: MainViewModel) {
             Column(
                 Modifier.fillMaxWidth().background(ScreenBg)
                     .statusBarsPadding()
-                    .padding(start = 19.dp, end = 15.dp, top = 11.dp, bottom = 12.dp)
+                    .padding(start = 16.dp, end = 15.dp, top = 6.dp, bottom = 6.dp)
             ) {
                 Row(
-                    Modifier.fillMaxWidth().height(46.dp),
+                    Modifier.fillMaxWidth().height(42.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BrandPowerMark()
@@ -109,7 +109,7 @@ fun RemoteScreen(vm: MainViewModel) {
                         showAppSettings = true
                     }
                 }
-                Spacer(Modifier.height(13.dp))
+                Spacer(Modifier.height(8.dp))
                 val connected = when (state.mode) {
                     ControlMode.IR -> state.irVerified &&
                         state.selectedIrProfile != null && state.irAvailable
@@ -129,14 +129,14 @@ fun RemoteScreen(vm: MainViewModel) {
                 } ?: "Выбрать телевизор"
                 Row(
                     Modifier.fillMaxWidth()
-                        .heightIn(min = 41.dp)
+                        .heightIn(min = 38.dp)
                         .clip(RoundedCornerShape(21.dp))
                         .background(Brush.verticalGradient(listOf(
                             Color(0xFF272027), Color(0xFF17141A)
                         )))
                         .border(1.dp, Color(0xFF5E404A), RoundedCornerShape(21.dp))
                         .clickable { feedback(); if (state.mode == ControlMode.IR && state.selectedIrProfile != null) showIrSettings = true else vm.openPicker() }
-                        .padding(start = 14.dp, end = 11.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = 14.dp, end = 11.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -177,47 +177,54 @@ fun RemoteScreen(vm: MainViewModel) {
     ) { scaffoldPadding ->
         BoxWithConstraints(
             Modifier.fillMaxSize().padding(scaffoldPadding)
-                .navigationBarsPadding()
+                .consumeWindowInsets(scaffoldPadding)
                 .background(Brush.verticalGradient(listOf(
                     ScreenBg, Color(0xFF0B090E), Color(0xFF11090E)
                 )))
         ) {
-          val minimumRemoteHeight = (maxHeight - 8.dp).coerceAtLeast(740.dp)
+          // Scaffold already includes the system navigation inset. Use the actual available height.
+          val compact = maxHeight < 600.dp
+          val quickSize = if (compact) 48.dp else 56.dp
+          val actionHeight = if (compact) 57.dp else 66.dp
+          val rockerHeight = actionHeight * 2 + 6.dp
+          val extraHeight = if (state.mode == ControlMode.WIFI && state.selected != null && state.selected?.isOnline != true) 48.dp else 0.dp
+          val dialLimit = (maxHeight - quickSize - rockerHeight - 48.dp - 46.dp - 44.dp - extraHeight).coerceIn(156.dp, 250.dp)
+          val minimumRemoteHeight = (maxHeight - 6.dp - extraHeight).coerceAtLeast(0.dp)
           Column(
               Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                  .padding(start = 15.dp, end = 15.dp, bottom = 8.dp),
+                  .padding(start = 13.dp, end = 13.dp, bottom = 6.dp),
               horizontalAlignment = Alignment.CenterHorizontally
           ) {
             // Primary controls receive most visual space. Secondary actions
             // are intentionally separate from the navigation ring.
             Column(
                 Modifier.fillMaxWidth().heightIn(min = minimumRemoteHeight)
-                    .padding(horizontal = 1.dp, vertical = 18.dp),
+                    .padding(horizontal = 1.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 5.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RemoteRoundKey(Icons.Default.PowerSettingsNew, "Питание", true, 64.dp) {
+                    RemoteRoundKey(Icons.Default.PowerSettingsNew, "Питание", true, quickSize) {
                         send(RemoteCommand.POWER)
                     }
-                    RemoteRoundKey(Icons.Default.Home, "Главная", false, 64.dp) {
+                    RemoteRoundKey(Icons.Default.Home, "Главная", false, quickSize) {
                         send(RemoteCommand.HOME)
                     }
-                    RemoteRoundKey(Icons.Default.Keyboard, "Клавиатура для ввода текста", false, 64.dp) {
+                    RemoteRoundKey(Icons.Default.Keyboard, "Клавиатура для ввода текста", false, quickSize) {
                         feedback()
                         keyboardOpen = true
                     }
-                    RemoteRoundKey(Icons.Default.Input, "Источник", false, 64.dp) {
+                    RemoteRoundKey(Icons.Default.Input, "Источник", false, quickSize) {
                         send(RemoteCommand.SOURCE)
                     }
                 }
 
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val dialSize = maxWidth.coerceAtMost(280.dp)
+                    val dialSize = maxWidth.coerceAtMost(dialLimit)
                     val touchWidth = maxWidth.coerceAtMost(420.dp)
                     Column(
                         Modifier.fillMaxWidth(),
@@ -225,7 +232,7 @@ fun RemoteScreen(vm: MainViewModel) {
                     ) {
                         if (useTouchpad) {
                             val padWidth = touchWidth
-                            val padHeight = padWidth * 0.67f
+                            val padHeight = (padWidth * 0.67f).coerceAtMost(dialLimit)
                             if (pointerAvailable) {
                                 LgTouchpadSurface(state, vm, padWidth, padHeight)
                             } else {
@@ -240,7 +247,7 @@ fun RemoteScreen(vm: MainViewModel) {
                             PhysicalCompassPad(dialSize, send)
                         }
 
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(
                             Modifier.clip(RoundedCornerShape(23.dp))
                                 .background(Brush.verticalGradient(listOf(
@@ -267,7 +274,7 @@ fun RemoteScreen(vm: MainViewModel) {
                                                 if (useTouchpad != touchpad) feedback()
                                                 useTouchpad = touchpad
                                             }
-                                            .padding(horizontal = 15.dp, vertical = 12.dp),
+                                            .padding(horizontal = 13.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -291,31 +298,31 @@ fun RemoteScreen(vm: MainViewModel) {
                 }
 
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val rockerWidth = if (maxWidth < 325.dp) 66.dp else 76.dp
+                    val rockerWidth = if (maxWidth < 325.dp) 58.dp else 66.dp
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         NeonRocker(
                             Modifier.width(rockerWidth),
-                            "VOL", Icons.Default.Add, Icons.Default.Remove,
+                            "VOL", Icons.Default.Add, Icons.Default.Remove, rockerHeight,
                             { send(RemoteCommand.VOLUME_UP) },
                             { send(RemoteCommand.VOLUME_DOWN) }
                         )
                         Column(
                             Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CompactActionKey(
-                                    Icons.Default.ArrowBack, "Назад", Modifier.weight(1f)
+                                    Icons.Default.ArrowBack, "Назад", Modifier.weight(1f), actionHeight
                                 ) { send(RemoteCommand.BACK) }
                                 CompactActionKey(
-                                    Icons.Default.VolumeOff, "Звук", Modifier.weight(1f)
+                                    Icons.Default.VolumeOff, "Звук", Modifier.weight(1f), actionHeight
                                 ) { send(RemoteCommand.MUTE) }
                             }
                             Row(
@@ -323,17 +330,17 @@ fun RemoteScreen(vm: MainViewModel) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CompactActionKey(
-                                    Icons.Default.Menu, "Меню", Modifier.weight(1f)
+                                    Icons.Default.Menu, "Меню", Modifier.weight(1f), actionHeight
                                 ) { send(RemoteCommand.MENU) }
                                 CompactActionKey(
-                                    Icons.Default.ListAlt, "Гид", Modifier.weight(1f)
+                                    Icons.Default.ListAlt, "Гид", Modifier.weight(1f), actionHeight
                                 ) { send(RemoteCommand.GUIDE) }
                             }
                         }
                         NeonRocker(
                             Modifier.width(rockerWidth),
                             "CH", Icons.Default.KeyboardArrowUp,
-                            Icons.Default.KeyboardArrowDown,
+                            Icons.Default.KeyboardArrowDown, rockerHeight,
                             { send(RemoteCommand.CHANNEL_UP) },
                             { send(RemoteCommand.CHANNEL_DOWN) }
                         )
@@ -517,6 +524,7 @@ private fun CompactActionKey(
     icon: ImageVector,
     title: String,
     modifier: Modifier,
+    height: Dp,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -530,7 +538,7 @@ private fun CompactActionKey(
     )
     val shape = RoundedCornerShape(20.dp)
     Column(
-        modifier.height(79.dp)
+        modifier.height(height)
             .graphicsLayer {
                 scaleX = 1f - depth * .05f
                 scaleY = 1f - depth * .065f
@@ -554,8 +562,8 @@ private fun CompactActionKey(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, title, Modifier.size(25.dp), tint = White)
-        Spacer(Modifier.height(5.dp))
+        Icon(icon, title, Modifier.size(22.dp), tint = White)
+        Spacer(Modifier.height(2.dp))
         Text(title, fontSize = 13.sp, color = White, maxLines = 1)
     }
 }
@@ -566,12 +574,13 @@ private fun NeonRocker(
     title: String,
     topIcon: ImageVector,
     bottomIcon: ImageVector,
+    height: Dp,
     onTop: () -> Unit,
     onBottom: () -> Unit
 ) {
     val shape = RoundedCornerShape(25.dp)
     Column(
-        modifier.height(166.dp)
+        modifier.height(height)
             .shadow(4.dp, shape, ambientColor = Color(0x13000000),
                 spotColor = Color(0x24000000))
             .clip(shape)
@@ -588,6 +597,7 @@ private fun NeonRocker(
         RockerHalf(
             icon = topIcon,
             title = "$title +",
+            modifier = Modifier.weight(1f),
             onClick = onTop
         )
         Text(
@@ -597,13 +607,14 @@ private fun NeonRocker(
         RockerHalf(
             icon = bottomIcon,
             title = "$title −",
+            modifier = Modifier.weight(1f),
             onClick = onBottom
         )
     }
 }
 
 @Composable
-private fun RockerHalf(icon: ImageVector, title: String, onClick: () -> Unit) {
+private fun RockerHalf(icon: ImageVector, title: String, modifier: Modifier, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val depth by animateFloatAsState(
@@ -614,7 +625,7 @@ private fun RockerHalf(icon: ImageVector, title: String, onClick: () -> Unit) {
         label = "rocker-press"
     )
     Box(
-        Modifier.fillMaxWidth().height(70.dp)
+        modifier.fillMaxWidth()
             .graphicsLayer {
                 scaleX = 1f - .04f * depth
                 scaleY = 1f - .048f * depth
@@ -646,7 +657,7 @@ private fun MoreRemoteKeys(onCommand: (RemoteCommand) -> Unit, feedback: () -> U
                 Color(0xFF7F6C78), Color(0xFF422935), Color(0xFF6B2F40)
             )), RoundedCornerShape(16.dp))
             .livePress { feedback(); expanded = true }
-            .padding(vertical = 16.dp, horizontal = 16.dp),
+            .padding(vertical = 10.dp, horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Default.Dialpad, "Открыть цифровую клавиатуру", tint = White)

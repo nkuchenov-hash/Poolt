@@ -106,7 +106,7 @@ private fun irCandidates(state: MainUiState, brandInput: String, modelInput: Str
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevicePickerContent(state: MainUiState, vm: MainViewModel) {
-    var wifi by rememberSaveable { mutableStateOf(state.mode == ControlMode.WIFI || !state.irAvailable) }
+    var wifi by rememberSaveable { mutableStateOf(!state.irPickerPrefill) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     val height = LocalConfiguration.current.screenHeightDp.dp
     if (advanced) {
@@ -269,8 +269,32 @@ private fun EasyWifiPicker(state: MainUiState, vm: MainViewModel) {
         Spacer(Modifier.height(14.dp))
         LinearProgressIndicator(Modifier.fillMaxWidth(), color = red)
         Spacer(Modifier.height(10.dp))
-        Text("Подтвердите подключение на экране телевизора.",
-            fontSize = 15.sp, color = Color.White)
+        if (state.pairingPinRequired) {
+            var pin by rememberSaveable { mutableStateOf("") }
+            Text("Введите PIN, показанный на телевизоре", fontSize = 15.sp, color = Color.White)
+            OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(12) },
+                label = { Text("PIN с экрана ТВ") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            TextButton(onClick = { vm.submitPairingPin(pin) }, enabled = pin.isNotBlank()) { Text("Подключить") }
+        } else {
+            Text(if (state.selected?.driverId == "lg.webos" && !state.pairingPromptRequired)
+                "Ожидаем PIN или запрос авторизации телевизора…"
+                else "Телевизор требует подтверждения доступа.", fontSize = 15.sp, color = Color.White)
+        }
+        if (state.irAvailable && state.selectedIrProfile?.brand.equals(state.selected?.brand, true) && state.selectedIrProfile != null) {
+            Text("Подтверждение через сохранённый ИК-пульт", color = muted, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf("↑" to RemoteCommand.UP, "↓" to RemoteCommand.DOWN, "←" to RemoteCommand.LEFT,
+                    "→" to RemoteCommand.RIGHT, "OK" to RemoteCommand.OK).forEach { (label, cmd) ->
+                    TextButton(onClick = { vm.sendPairingIr(cmd) }) { Text(label, fontSize = 17.sp) }
+                }
+            }
+        }
+        Row {
+            if (state.selected?.driverId == "lg.webos") TextButton(onClick = vm::pairWithTvPrompt) { Text("Подтверждение на ТВ") }
+            TextButton(onClick = vm::cancelPairing) { Text("Отмена") }
+        }
     } else if (!state.isScanning && state.hasScannedWifi &&
         state.devices.isEmpty() && state.savedWifiDevices.isEmpty()) {
         Spacer(Modifier.height(5.dp))
@@ -289,8 +313,11 @@ private fun EasyWifiPicker(state: MainUiState, vm: MainViewModel) {
 
     if (!state.isPairing && state.wifiScanMessage.startsWith("Не удалось подключиться")) {
         Spacer(Modifier.height(9.dp))
-        Text("ТВ не ответил. Проверьте его запрос на подключение.",
-            fontSize = 15.sp, color = Color(0xFFFFB8A7))
+        Text(state.wifiScanMessage, fontSize = 14.sp, color = Color(0xFFFFB8A7))
+        if (state.selected?.driverId == "lg.webos") {
+            TextButton(onClick = vm::pairSelected) { Text("Повторить подключение по PIN") }
+            TextButton(onClick = vm::pairWithTvPrompt) { Text("Подтверждение на ТВ (резерв)") }
+        }
     }
 
     if (!state.isScanning && state.hasScannedWifi &&

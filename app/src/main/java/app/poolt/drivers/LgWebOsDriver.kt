@@ -20,7 +20,65 @@ class LgWebOsDriver(private val context: Context) : DeviceDriver {
     private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
 
     override suspend fun discover(): List<Device> = SsdpDiscovery.discover().filter { it.driverId == id }
-    override suspend fun pair(device: Device): Result<Unit> = withRegisteredSocket(device) { ws, _ -> ws.close(1000, "paired") }
+    override suspend fun pair(device: Device): Result<Unit> = pairWithChoice(device, false, {}, {})
+
+    // Request PIN first on unpaired devices; retain the TV's normal consent mechanism.
+    suspend fun pairWithChoice(
+        device: Device, preferPin: Boolean,
+        onPinRequired: () -> Unit, onPromptRequired: () -> Unit
+    ): Result<Unit> = suspendCancellableCoroutine { cont ->
+        val ip = device.address ?: run {
+            cont.resume(Result.failure(IllegalArgumentException("Не указан IP телевизора")))
+            return@suspendCancellableCoroutine
+        }
+        val key = prefs.getString(ip, null)
+        val finished = AtomicBoolean(false)
+        fun finish(result: Result<Unit>, ws: WebSocket) {
+            if (finished.compareAndSet(false, true)) {
+                pairingSocket = null
+                if (cont.isActive) cont.resume(result)
+                ws.close(1000, "pairing complete")
+            }
+        }
+        val socket = client.newWebSocket(Request.Builder().url("ws://$ip:3000").build(),
+            object : WebSocketListener() {
+                override fun onOpen(ws: WebSocket, response: Response) {
+                    ws.send(registerPayload(key, if (preferPin && key.isNullOrBlank()) "PIN" else "PROMPT").toString())
+                }
+                override fun onMessage(ws: WebSocket, text: String) {
+                    val obj = runCatching { JSONObject(text) }.getOrNull() ?: return
+                    val payload = obj.optJSONObject("payload")
+                    when (obj.optString("type")) {
+                        "registered" -> {
+                            val newKey = payload?.optString("client-key")
+                            if (!newKey.isNullOrBlank()) prefs.edit().putString(ip, newKey).apply()
+                            finish(Result.success(Unit), ws)
+                        }
+                        "response" -> {
+                            when (payload?.optString("pairingType")) {
+                                "PIN" -> { pairingSocket = ws; onPinRequired() }
+                                "PROMPT", "COMBINED" -> onPromptRequired()
+                            }
+                            if (payload?.optBoolean("returnValue", true) == false) {
+                                finish(Result.failure(IllegalStateException("Телевизор отклонил код подключения")), ws)
+                            }
+                        }
+                        "error" -> finish(Result.failure(IllegalStateException(obj.optString("error", "Ошибка авторизации LG"))), ws)
+                    }
+                }
+                override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) = finish(Result.failure(t), ws)
+                override fun onClosed(ws: WebSocket, code: Int, reason: String) =
+                    finish(Result.failure(IllegalStateException("Телевизор завершил подключение")), ws)
+            })
+        cont.invokeOnCancellation { pairingSocket = null; socket.cancel() }
+    }
+
+    @Volatile private var pairingSocket: WebSocket? = null
+    fun submitPairingPin(pin: String): Boolean = pairingSocket?.send(JSONObject()
+        .put("id", "poolt_pin").put("type", "request")
+        .put("uri", "ssap://pairing/setPin")
+        .put("payload", JSONObject().put("pin", pin)).toString()) == true
+
 
     override suspend fun send(device: Device, command: RemoteCommand): Result<Unit> {
         val direct = directUri(command)
@@ -329,7 +387,7 @@ class LgWebOsDriver(private val context: Context) : DeviceDriver {
         cont.invokeOnCancellation { ws.cancel() }
     }
 
-    private fun registerPayload(clientKey: String?): JSONObject {
+    private fun registerPayload(clientKey: String?, pairingType: String = "PROMPT"): JSONObject {
         val permissions = JSONArray(listOf(
             "LAUNCH","LAUNCH_WEBAPP","APP_TO_APP","CLOSE","CONTROL_AUDIO","CONTROL_DISPLAY",
             "CONTROL_INPUT_JOYSTICK","CONTROL_MOUSE_AND_KEYBOARD","CONTROL_INPUT_MEDIA_PLAYBACK","CONTROL_POWER","READ_APP_STATUS",
@@ -340,7 +398,7 @@ class LgWebOsDriver(private val context: Context) : DeviceDriver {
             .put("manifestVersion", 1)
             .put("appVersion", "0.2.0")
             .put("permissions", permissions)
-        val payload = JSONObject().put("pairingType", "PROMPT").put("manifest", manifest)
+        val payload = JSONObject().put("pairingType", pairingType).put("manifest", manifest)
         if (!clientKey.isNullOrBlank()) payload.put("client-key", clientKey)
         return JSONObject().put("id", "register_0").put("type", "register").put("payload", payload)
     }

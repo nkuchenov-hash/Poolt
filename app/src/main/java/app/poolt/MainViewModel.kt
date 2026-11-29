@@ -62,6 +62,8 @@ data class MainUiState(
     val wifiSearchDetails: String = "",
     val hasScannedWifi: Boolean = false,
     val isPairing: Boolean = false,
+    val pairingPinRequired: Boolean = false,
+    val pairingPromptRequired: Boolean = false,
     val pointerChecking: Boolean = false,
     val pointerReady: Boolean = false,
     val pointerConfirmed: Boolean = false,
@@ -533,23 +535,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         selectDevice(device)
     }
 
-    fun pairSelected() {
+    private var pairingJob: kotlinx.coroutines.Job? = null
+    fun pairSelected() = startPairing(true)
+    fun pairWithTvPrompt() = startPairing(false)
+    fun cancelPairing() {
+        pairingJob?.cancel()
+        pairingJob = null
+        _state.value = _state.value.copy(isPairing = false, pairingPinRequired = false, pairingPromptRequired = false)
+    }
+    fun submitPairingPin(pin: String) {
+        if (pin.isNotBlank() && lgDriver.submitPairingPin(pin)) {
+            _state.value = _state.value.copy(pairingPinRequired = false, connectionMessage = "Проверка PIN…")
+        }
+    }
+    fun sendPairingIr(command: RemoteCommand) {
+        val s = _state.value
+        val profile = s.selectedIrProfile ?: return
+        if (!s.irAvailable || !profile.brand.equals(s.selected?.brand ?: "", true)) return
+        val result = irTransmitter.send(profile, command)
+        if (result.isFailure) _state.value = _state.value.copy(connectionMessage = result.exceptionOrNull()?.message ?: "Ошибка ИК")
+    }
+
+    private fun startPairing(preferPin: Boolean) {
         val device = _state.value.selected ?: return
         val driver = registry.driverFor(device) ?: return
-        viewModelScope.launch {
+        pairingJob?.cancel()
+        pairingJob = viewModelScope.launch {
             _state.value = _state.value.copy(
-                isPairing = true, pointerChecking = false,
+                isPairing = true, pairingPinRequired = false, pairingPromptRequired = false, pointerChecking = false,
                 pointerReady = false, pointerConfirmed = false,
                 pointerStatus = "", connectionMessage = "Подключение к " + device.name + "…"
             )
-            val result = kotlinx.coroutines.withTimeoutOrNull(35000L) {
-                driver.pair(device)
+            val result = kotlinx.coroutines.withTimeoutOrNull(90000L) {
+                if (device.driverId == "lg.webos") lgDriver.pairWithChoice(device, preferPin,
+                    onPinRequired = { viewModelScope.launch {
+                        if (_state.value.selected?.id == device.id && _state.value.isPairing)
+                            _state.value = _state.value.copy(pairingPinRequired = true, pairingPromptRequired = false)
+                    } },
+                    onPromptRequired = { viewModelScope.launch {
+                        if (_state.value.selected?.id == device.id && _state.value.isPairing)
+                            _state.value = _state.value.copy(pairingPinRequired = false, pairingPromptRequired = true)
+                    } })
+                else driver.pair(device)
             } ?: Result.failure(IllegalStateException(
                 "Телевизор не ответил на запрос подключения. Проверьте сеть и разрешение управления на ТВ."
             ))
             if (_state.value.selected?.id != device.id) return@launch
             _state.value = _state.value.copy(
-                isPairing = false,
+                isPairing = false, pairingPinRequired = false, pairingPromptRequired = false,
                 selected = device.copy(isOnline = result.isSuccess),
                 savedWifiDevices = if (result.isSuccess) {
                     val updated = (_state.value.savedWifiDevices.filterNot {
