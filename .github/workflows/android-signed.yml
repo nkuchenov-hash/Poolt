@@ -3,10 +3,17 @@ name: Pooltophone signed APK
 on:
   push:
     branches: [main]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'scripts/prepare-signing.py'
+      - '.github/workflows/android-signed.yml'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: poolto-signed-${{ github.ref }}
@@ -19,6 +26,13 @@ jobs:
     env:
       POOLTOPHONE_SIGNING_BUNDLE: ${{ secrets.POOLTOPHONE_SIGNING_BUNDLE }}
     steps:
+      - name: Check that the original signing bundle is available
+        shell: bash
+        run: |
+          if [ -z "$POOLTOPHONE_SIGNING_BUNDLE" ]; then
+            echo "::error::Permanent signing key is not configured; no replacement key will be generated."
+            exit 1
+          fi
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -64,6 +78,20 @@ jobs:
           path: app/build/outputs/apk/release/Pooltophone-signed.apk
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish verified APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/Pooltophone-signed.apk
+          TAG="android-latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --title "Pooltophone — signed Android release" --notes "APK signed with the original permanent certificate. Updates preserve settings when installed over the same certificate."
+          fi
 
       - name: Delete temporary key
         if: always()

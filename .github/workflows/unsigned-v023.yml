@@ -1,8 +1,6 @@
-name: Pooltophone 0.26.0 APK validation
+name: Pooltophone manual unsigned build
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +24,7 @@ jobs:
       - name: Archive unsigned release for permanent local signing
         uses: actions/upload-artifact@v4
         with:
-          name: Pooltophone-0.26.0-UNSIGNED-input
+          name: Pooltophone-UNSIGNED-input
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           retention-days: 5
           if-no-files-found: error
