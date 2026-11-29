@@ -118,7 +118,7 @@ fun RemoteScreen(vm: MainViewModel) {
                 val selectedName = when (state.mode) {
                     ControlMode.IR -> state.selectedIrProfile?.let { p ->
                         val model = state.irUserModels[p.id]?.takeIf { it.isNotBlank() }
-                        if (model != null) "${p.brand} · $model" else "${p.brand} · ${p.model}"
+                        if (model != null) "${p.brand} · $model" else "${p.brand} · ${p.model.removePrefix(p.brand + "_")}"
                     }
                     ControlMode.WIFI -> state.selected?.let {
                         it.brand?.let { brand ->
@@ -157,7 +157,15 @@ fun RemoteScreen(vm: MainViewModel) {
                         modifier = Modifier.size(20.dp), tint = SoftText)
                 }
                 if (state.mode == ControlMode.IR && state.selectedIrProfile != null) {
-                    Text("ИК · " + if (state.irVerified) "Питание подтверждено" else "Не проверен",
+                    val checks = state.irChecks[state.selectedIrProfile?.id.orEmpty()].orEmpty()
+                    val navigation = listOf(RemoteCommand.UP, RemoteCommand.DOWN, RemoteCommand.LEFT, RemoteCommand.RIGHT, RemoteCommand.OK)
+                    val status = when {
+                        navigation.all { checks[it] == true } -> "Джойстик подтверждён"
+                        navigation.any { checks[it] == false } -> "Джойстик работает частично"
+                        state.irVerified -> "Проверено питание · джойстик не проверен"
+                        else -> "Не проверен"
+                    }
+                    Text("ИК · " + status,
                         color = SoftText, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp, top = 5.dp))
                 }
                 if (state.mode == ControlMode.IR && state.irCommandError.isNotBlank()) {

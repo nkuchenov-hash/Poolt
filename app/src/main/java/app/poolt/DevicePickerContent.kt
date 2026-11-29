@@ -236,7 +236,7 @@ fun LegacyDevicePickerContent(state: MainUiState, vm: MainViewModel) {
                                 }
                                 Spacer(Modifier.height(10.dp))
                                 Button(
-                                    onClick = vm::confirmIrTrial,
+                                    onClick = { vm.confirmIrTrial() },
                                     enabled = verified.size == tests.size,
                                     modifier = Modifier.fillMaxWidth().height(50.dp),
                                     colors = ButtonDefaults.buttonColors(

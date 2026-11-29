@@ -410,7 +410,7 @@ private fun EasyDeviceRow(device: Device, state: MainUiState, vm: MainViewModel)
 @Composable
 private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
     var brand by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.brand.orEmpty() else "") }
-    var model by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.irUserModels[state.selectedIrProfile?.id].orEmpty() else "") }
+    var model by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.id?.let { state.irUserModels[it] }.orEmpty() else "") }
     var current by rememberSaveable { mutableIntStateOf(0) }
     var started by rememberSaveable { mutableStateOf(false) }
     var confirmed by rememberSaveable { mutableStateOf(false) }

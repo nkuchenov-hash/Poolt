@@ -235,11 +235,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(Dispatchers.IO) { irRepository.refresh() }
             if (result.isSuccess) {
                 val profiles = result.getOrThrow()
-                val currentId = _state.value.selectedIrProfile?.id
+                val currentId = _state.value.selectedIrProfile?.id ?: selectionPrefs.getString("selected_ir", null)
                 _state.value = _state.value.copy(
                     irProfiles = profiles,
                     selectedIrProfile = profiles.firstOrNull { it.id == currentId } ?: _state.value.selectedIrProfile,
-                    irVerified = _state.value.irVerified
+                    irVerified = currentId != null && selectionPrefs.getString("verified_ir", "") == currentId
                 )
             }
         }
