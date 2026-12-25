@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 import app.poolt.core.RemoteCommand
 import app.poolt.ir.IrProfile
 
-private val tests = listOf(
+internal val irButtonLabels = listOf(
     RemoteCommand.POWER to "Питание", RemoteCommand.VOLUME_UP to "VOL+", RemoteCommand.VOLUME_DOWN to "VOL−",
     RemoteCommand.UP to "↑", RemoteCommand.OK to "OK", RemoteCommand.DOWN to "↓",
     RemoteCommand.LEFT to "←", RemoteCommand.RIGHT to "→", RemoteCommand.BACK to "Назад",
@@ -25,9 +25,10 @@ private val tests = listOf(
 internal fun IrCheckControls(profile: IrProfile, checks: Map<RemoteCommand, Boolean>,
     lastTest: RemoteCommand?, onSend: (RemoteCommand) -> Unit, onAnswer: (RemoteCommand, Boolean) -> Unit) {
     Text("Проверка кнопок", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-    Text("Нажмите кнопку и подтвердите реакцию ТВ. Серые кнопки отсутствуют в код-наборе.",
+    Text("Нажмите кнопку и подтвердите реакцию устройства. Серые кнопки отсутствуют в код-наборе.",
         fontSize = 12.sp, color = Color(0xFFB7B5BE))
     Spacer(Modifier.height(8.dp))
+    val tests = if(profile.deviceType == app.poolt.core.DeviceType.TV) irButtonLabels else irButtonLabels.filter{it.first in profile.commands} + profile.commands.keys.filter { cmd -> irButtonLabels.none{it.first==cmd} }.map{it to it.name}
     tests.chunked(3).forEach { row ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             row.forEach { (cmd, label) ->
@@ -41,7 +42,7 @@ internal fun IrCheckControls(profile: IrProfile, checks: Map<RemoteCommand, Bool
         }
     }
     if (lastTest != null) {
-        Text("Телевизор отреагировал на " + (tests.firstOrNull { it.first == lastTest }?.second ?: lastTest.name) + "?",
+        Text("Устройство отреагировало на " + (tests.firstOrNull { it.first == lastTest }?.second ?: lastTest.name) + "?",
             fontSize = 14.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onAnswer(lastTest, true) }, modifier = Modifier.weight(1f)) { Text("Да") }
@@ -65,20 +66,20 @@ internal fun CurrentIrRemotePanel(state: MainUiState, vm: MainViewModel, onClose
         Text(profile.brand, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text("Код-набор: " + profile.model, fontSize = 13.sp, color = Color(0xFFB7B5BE))
         Text("ИК · " + profile.protocol.name + " · " + profile.commands.size + " команд", fontSize = 13.sp)
-        Text("Джойстик: " + nav.count { checks[it] == true } + "/5 подтверждено · " +
+        if(profile.deviceType==app.poolt.core.DeviceType.TV) Text("Джойстик: " + nav.count { checks[it] == true } + "/5 подтверждено · " +
             nav.count { it in profile.commands } + "/5 кодов", fontSize = 13.sp)
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(value = model, onValueChange = { model = it }, singleLine = true,
-            modifier = Modifier.fillMaxWidth(), label = { Text("Модель телевизора (если известна)") })
+            modifier = Modifier.fillMaxWidth(), label = { Text("Модель устройства (если известна)") })
         TextButton(onClick = { vm.setIrUserModel(profile.id, model) }) { Text("Сохранить модель") }
-        IrCheckControls(profile, checks, lastTest, onSend = { cmd -> lastTest = cmd; vm.send(cmd) },
+        if(profile.climate!=null) ClimateRemoteControls(profile,vm) else IrCheckControls(profile, checks, lastTest, onSend = { cmd -> lastTest = cmd; vm.send(cmd) },
             onAnswer = { cmd, works -> vm.recordIrCheck(profile.id, cmd, works); lastTest = null })
         if (state.irCommandError.isNotBlank()) Text(state.irCommandError, color = Color(0xFFFFA0A0), fontSize = 13.sp)
         Spacer(Modifier.height(12.dp))
         Button(onClick = { onClose(); vm.openIrReconfigure() }, modifier = Modifier.fillMaxWidth()) {
             Text("Подобрать другой код-набор")
         }
-        OutlinedButton(onClick = { onClose(); vm.openPicker() }, modifier = Modifier.fillMaxWidth()) { Text("Добавить телевизор") }
+        OutlinedButton(onClick = { onClose(); vm.openPicker() }, modifier = Modifier.fillMaxWidth()) { Text("Добавить устройство") }
         val saved = state.irProfiles.filter { it.id in state.savedIrProfileIds && it.id != profile.id }
         if (saved.isNotEmpty()) {
             Text("Другие сохранённые пульты", fontWeight = FontWeight.SemiBold)

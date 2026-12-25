@@ -99,7 +99,7 @@ fun RemoteScreen(vm: MainViewModel) {
                         maxLines = 1
                     )
                     Spacer(Modifier.weight(1f))
-                    BrandHeaderAction(Icons.Default.Add, "Добавить телевизор") {
+                    BrandHeaderAction(Icons.Default.Add, "Добавить устройство") {
                         feedback()
                         vm.openPicker()
                     }
@@ -126,7 +126,7 @@ fun RemoteScreen(vm: MainViewModel) {
                             else "$brand · ${it.name}"
                         } ?: it.name
                     }
-                } ?: "Выбрать телевизор"
+                } ?: "Выбрать устройство"
                 Row(
                     Modifier.fillMaxWidth()
                         .heightIn(min = 38.dp)
@@ -160,6 +160,7 @@ fun RemoteScreen(vm: MainViewModel) {
                     val checks = state.irChecks[state.selectedIrProfile?.id.orEmpty()].orEmpty()
                     val navigation = listOf(RemoteCommand.UP, RemoteCommand.DOWN, RemoteCommand.LEFT, RemoteCommand.RIGHT, RemoteCommand.OK)
                     val status = when {
+                        state.selectedIrProfile?.deviceType != app.poolt.core.DeviceType.TV -> if(state.irVerified) "Питание подтверждено" else "Не проверен"
                         navigation.all { checks[it] == true } -> "Джойстик подтверждён"
                         navigation.any { checks[it] == false } -> "Джойстик работает частично"
                         state.irVerified -> "Проверено питание · джойстик не проверен"
@@ -182,6 +183,21 @@ fun RemoteScreen(vm: MainViewModel) {
                     ScreenBg, Color(0xFF0B090E), Color(0xFF11090E)
                 )))
         ) {
+          val irProfile=state.selectedIrProfile?.takeIf{state.mode==ControlMode.IR}
+          if(irProfile!=null && irProfile.deviceType!=app.poolt.core.DeviceType.TV){
+              Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)){
+                  if(irProfile.climate!=null) ClimateRemoteControls(irProfile,vm)
+                  else {
+                      Text("Доступные команды",fontSize=19.sp,fontWeight=FontWeight.Bold,color=White)
+                      val labels=irButtonLabels.toMap()
+                      irProfile.commands.keys.sortedBy{it.ordinal}.chunked(3).forEach{row->
+                          Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                              row.forEach{cmd->OutlinedButton(onClick={send(cmd)},modifier=Modifier.weight(1f)){Text(labels[cmd]?:cmd.name)}}
+                          }
+                      }
+                  }
+              }
+          }else{
           // Scaffold already includes the system navigation inset. Use the actual available height.
           val compact = maxHeight < 600.dp
           val quickSize = if (compact) 48.dp else 56.dp
@@ -359,6 +375,7 @@ fun RemoteScreen(vm: MainViewModel) {
                     Text("Повторить подключение", color = White, fontSize = 15.sp)
                 }
             }
+          }
           }
         }
     }

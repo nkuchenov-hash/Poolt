@@ -21,5 +21,6 @@ data class IrProfile(
     val protocol: IrProtocolType,
     val address: Int = 0,
     val subAddress: Int = -1,
-    val commands: Map<RemoteCommand, Int> = emptyMap()
+    val commands: Map<RemoteCommand, Int> = emptyMap(),
+    val climate: ClimateDescriptor? = null
 )

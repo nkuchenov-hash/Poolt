@@ -25,6 +25,10 @@ class IrProfileRepository(private val context: Context) {
     }
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val climate = ClimateCatalog(context)
+    private val climateProfiles by lazy { runCatching { climate.profiles() }.getOrDefault(emptyList()) }
+
+    fun climateFrames(profile: IrProfile): List<ClimateFrame> = climate.frames(profile)
 
     fun cached(): List<IrProfile> {
         val json = prefs.getString(KEY_JSON, null)
@@ -33,7 +37,7 @@ class IrProfileRepository(private val context: Context) {
         val extra = prefs.getString(KEY_DOWNLOADED, null)?.let { saved ->
             runCatching { parse(saved) }.getOrDefault(emptyList())
         }.orEmpty()
-        return (base + extra).distinctBy { it.id }
+        return (base + extra + climateProfiles).distinctBy { it.id }
     }
 
     fun refresh(url: String = DEFAULT_URL): Result<List<IrProfile>> = runCatching {
@@ -233,7 +237,7 @@ class IrProfileRepository(private val context: Context) {
         return when {
             "TV" in s -> DeviceType.TV
             "PROJECTOR" in s -> DeviceType.PROJECTOR
-            "AIR" in s && ("CONDITION" in s || "AC" == s) -> DeviceType.AIR_CONDITIONER
+            ("AIR" in s && "CONDITION" in s) || s.trim() == "AC" || "HVAC" in s -> DeviceType.AIR_CONDITIONER
             "FAN" in s -> DeviceType.FAN
             "SOUNDBAR" in s -> DeviceType.SOUNDBAR
             "RECEIVER" in s || "AMPLIFIER" in s || "AUDIO" in s -> DeviceType.AUDIO

@@ -32,6 +32,13 @@ Compose UI → MainViewModel → DriverRegistry → DeviceDriver implementation 
 - `app/src/main/assets/ir_catalog.json`: bundled reference data.
 - No IR transmitter on device → mode must surface unavailable hardware rather than silently claiming success.
 
+## Universal IR pairing and climate state captures (0.27.0)
+
+- `ir/UniversalIrSearch.kt` ranks optional category/brand/model matches across the local profiles and IRDB catalog; online-only code sets are manual, offline automatic scan is bounded and user-controlled. Identical test signals are grouped for auto search; alternative remotes remain available.
+- `EasyDevicePicker.kt` is the primary type-independent setup; `CurrentIrRemotePanel.kt` and `RemoteScreen.kt` preserve TV controls but display supported commands for other types.
+- `ir/ClimateCatalog.kt` loads the SmartIR index and selected ZIP entry; `ClimateRemoteControls.kt` offers only captured mode/fan/swing/temperature values. `IrTransmitter.kt` decodes captured Broadlink packets with duration bounds and sends 38 kHz IR through Android's ConsumerIrManager. No feedback from the appliance is assumed.
+- `scripts/update-climate-catalog.py` and `scripts/test-climate-catalog.py` preserve source/license and validate offline state captures. Tests establish parsing, not universal hardware coverage.
+
 ## Validation and deployment
 
 - Gradle / Kotlin Android app in `app/`; manifest at `app/src/main/AndroidManifest.xml`.

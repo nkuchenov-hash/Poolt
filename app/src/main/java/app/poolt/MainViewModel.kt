@@ -11,6 +11,7 @@ import app.poolt.ir.IrProfile
 import app.poolt.ir.IrCatalogEntry
 import app.poolt.ir.IrProfileRepository
 import app.poolt.ir.IrTransmitter
+import app.poolt.ir.ClimateFrame
 import app.poolt.network.SsdpDiscovery
 import app.poolt.network.LanProbeDiscovery
 import kotlinx.coroutines.async
@@ -421,7 +422,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var irTrialGeneration = 0L
+
     fun clearIrTrial() {
+        irTrialGeneration += 1
         _state.value = _state.value.copy(
             irTrialProfile = null, irPowerTestSent = false,
             irTestMessage = "", isTestingIr = false
@@ -434,7 +438,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             irTrialProfile = profile,
             irPowerTestSent = false,
             irTestMessage = if (profile.commands.containsKey(RemoteCommand.POWER))
-                "Наведите телефон на телевизор и нажмите «Проверить питание»."
+                "Наведите телефон на устройство и проверьте питание."
             else "В этом профиле нет кнопки питания. Попробуйте другой код.",
             isTestingIr = false
         )
@@ -442,12 +446,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun testIrEntry(entry: IrCatalogEntry, sendPowerAfterLoad: Boolean = false) {
         if (_state.value.isTestingIr) return
+        val generation = ++irTrialGeneration
         viewModelScope.launch {
             _state.value = _state.value.copy(
                 irTrialProfile = null, irPowerTestSent = false, isTestingIr = true,
                 irTestMessage = "Загружаем код-набор…"
             )
             val result = withContext(Dispatchers.IO) { irRepository.fetchIrdbProfile(entry) }
+            if (generation != irTrialGeneration) return@launch
             if (result.isFailure) {
                 _state.value = _state.value.copy(
                     isTestingIr = false,
@@ -469,9 +475,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             irPowerTestSent = if (command == RemoteCommand.POWER) result.isSuccess
                 else _state.value.irPowerTestSent,
             irTestMessage = if (result.isSuccess)
-                "Команда отправлена. Если телевизор отреагировал, подтвердите это ниже."
+                "Команда отправлена. Если устройство отреагировало, подтвердите это ниже."
             else "Не удалось отправить: " + (result.exceptionOrNull()?.message ?: "нет кода")
         )
+    }
+
+    suspend fun climateFrames(profile: IrProfile): Result<List<ClimateFrame>> =
+        withContext(Dispatchers.IO) { runCatching { irRepository.climateFrames(profile) } }
+
+    fun sendClimate(profile: IrProfile, packet: String, trial: Boolean = false) {
+        val active = if (trial) _state.value.irTrialProfile else _state.value.selectedIrProfile
+        if (active == null || active.id != profile.id || active.climate == null) return
+        val result = irTransmitter.sendClimate(profile, packet)
+        val message = if (result.isSuccess) "Команда отправлена" else result.exceptionOrNull()?.message ?: "Ошибка ИК"
+        _state.value = if (trial) _state.value.copy(irTestMessage = message)
+            else _state.value.copy(irCommandError = if (result.isSuccess) "" else message)
     }
 
     private fun withContextSafeIrSend(profile: IrProfile, command: RemoteCommand): Result<Unit> =
@@ -495,7 +513,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun closePicker() { _state.value = _state.value.copy(showDevicePicker = false) }
+    fun closePicker() { clearIrTrial(); _state.value = _state.value.copy(showDevicePicker = false) }
     fun setManualIp(value: String) { _state.value = _state.value.copy(manualIp = value.filter { it.isDigit() || it == '.' }) }
 
     fun selectDevice(device: Device) {

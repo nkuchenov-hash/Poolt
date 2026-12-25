@@ -35,6 +35,14 @@ Initial catalog entries:
 
 Complex protocols still require a native implementation before their catalog entry becomes functional. The catalog architecture prevents those implementations from leaking into the UI.
 
+## Unknown-device IR search and climate remotes
+
+The main pairing wizard accepts an optional device category, brand and model. Choose «ИК-пульт» and «Кондиционер» (or another category), then «Автопоиск пульта» to test known offline signals at a controlled pace, or test each individually. The phone transmits only after the user starts a test. IR is one-way; the user stops the scan when the device reacts and confirms other functions. A device without a supported IR/network protocol or a phone without an IR emitter cannot be guaranteed to work.
+
+The offline AC catalog adds 354 validated code sets across 133 brands and 132,056 captured full-state commands from [SmartIR](https://github.com/smartHomeHub/SmartIR) (MIT, upstream commit `3dca407e3c475b57c02c08b97ae521a4ef0bbf43`; license bundled in assets). `scripts/update-climate-catalog.py` filters actual Broadlink IR packets; never invents missing temperature or mode states. The index is lightweight and ZIP members load only on selecting a climate profile. AC remotes send absolute captured states (mode, supported fan/swing, temperature), explicit off, and a known on/test frame; they do not simulate independent temperature-up commands or read device state. Broadlink captures are transmitted at 38 kHz; real-device compatibility still requires testing. Network-only ACs, RF/Bluetooth devices, missing codes and other carrier frequencies are not claimed supported.
+
+Run `python3 scripts/test-climate-catalog.py` and `gradle :app:testDebugUnitTest :app:assembleDebug` for catalog, candidate and waveform regression checks. Regenerate the offline climate asset with `python3 scripts/update-climate-catalog.py /path/to/SmartIR`.
+
 ## Android APK signing
 
 **Distribute only the signed release artifact** from
