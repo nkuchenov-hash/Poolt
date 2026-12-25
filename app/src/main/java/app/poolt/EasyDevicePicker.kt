@@ -30,79 +30,13 @@ import app.poolt.core.DeviceType
 import app.poolt.core.RemoteCommand
 import app.poolt.ir.IrCatalogEntry
 import app.poolt.ir.IrProfile
+import app.poolt.ir.UniversalIrCandidate
+import app.poolt.ir.universalCandidates
+import kotlinx.coroutines.delay
 
 private val red = Color(0xFFE6263E)
 private val muted = Color(0xFFB8B6C0)
 private val tile = Color(0xFF24232B)
-private val popularBrands = listOf("LG", "Samsung", "Sony", "Philips", "Haier", "TCL", "Hisense", "Xiaomi")
-
-private data class TrialCandidate(
-    val key: String,
-    val label: String,
-    val profile: IrProfile? = null,
-    val entry: IrCatalogEntry? = null
-)
-
-private fun canonicalBrand(text: String): String = when (text.trim().lowercase()) {
-    "лджи", "элджи", "лг" -> "LG"
-    "самсунг", "самс" -> "Samsung"
-    "сони" -> "Sony"
-    "филипс" -> "Philips"
-    "панасоник" -> "Panasonic"
-    "хаер", "хайер" -> "Haier"
-    "ксиаоми", "сяоми" -> "Xiaomi"
-    else -> text.trim()
-}
-
-private fun modelToken(text: String): String =
-    text.lowercase().filter { it.isLetterOrDigit() }
-
-private fun looksLikeTv(raw: String): Boolean {
-    val kind = raw.uppercase()
-    return listOf("TV", "PLASMA", "LCD", "LED", "OLED", "QLED", "REAR PROJECTION",
-        "UNKNOWN_", "MONITOR").any { it in kind }
-}
-
-private fun irCandidates(state: MainUiState, brandInput: String, modelInput: String): List<TrialCandidate> {
-    val brand = canonicalBrand(brandInput)
-    if (brand.isBlank()) return emptyList()
-    val model = modelToken(modelInput)
-    val saved = state.irProfiles.filter {
-        it.brand.equals(brand, true) && it.deviceType == DeviceType.TV &&
-            RemoteCommand.POWER in it.commands
-    }.sortedWith(
-        compareByDescending<IrProfile> { model.isNotEmpty() && modelToken(it.model).contains(model) }
-            .thenByDescending { p -> listOf(RemoteCommand.UP, RemoteCommand.DOWN, RemoteCommand.LEFT, RemoteCommand.RIGHT, RemoteCommand.OK).count { it in p.commands } }
-            .thenByDescending { it.commands.size }
-            .thenByDescending { it.id.endsWith(".generic") }
-    ).map {
-        TrialCandidate("profile:" + it.id, it.model, profile = it)
-    }
-
-    // IRDB identifies most entries by protocol/device codes, not by
-    // a verified TV model. Model text only ranks plausible candidates.
-    val external = state.irCatalog.filter {
-        it.brand.equals(brand, true) && looksLikeTv(it.deviceType)
-    }.sortedWith(
-        compareByDescending<IrCatalogEntry> {
-            model.isNotEmpty() && modelToken(it.deviceType).contains(model)
-        }.thenByDescending { it.deviceType.equals("TV", true) }
-            .thenBy { it.codeSet }
-    ).distinctBy { it.codeSet }.map {
-        TrialCandidate("irdb:" + it.path,
-            if (it.deviceType.equals("TV", true)) "Пульт TV · ${it.codeSet}"
-            else it.deviceType.replace("Unknown_", "") + " · ${it.codeSet}",
-            entry = it)
-    }
-    val all = (saved + external).distinctBy { it.key }
-    return if (model.isNotEmpty()) all.sortedWith(
-        compareByDescending<TrialCandidate> {
-            modelToken(it.label).contains(model)
-        }.thenByDescending { it.profile != null }
-    ) else all
-}
-
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevicePickerContent(state: MainUiState, vm: MainViewModel) {
@@ -127,7 +61,7 @@ fun DevicePickerContent(state: MainUiState, vm: MainViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Tv, null, Modifier.size(26.dp), tint = red)
             Spacer(Modifier.width(10.dp))
-            Text("Добавить телевизор", fontSize = 24.sp,
+            Text("Добавить устройство", fontSize = 24.sp,
                 fontWeight = FontWeight.Bold, color = Color.White)
         }
         Spacer(Modifier.height(22.dp))
@@ -436,187 +370,119 @@ private fun EasyDeviceRow(device: Device, state: MainUiState, vm: MainViewModel)
 
 @Composable
 private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
+    var kind by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.deviceType?.name.orEmpty() else "") }
+    val type = DeviceType.entries.firstOrNull { it.name == kind }
     var brand by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.brand.orEmpty() else "") }
     var model by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.id?.let { state.irUserModels[it] }.orEmpty() else "") }
-    var current by rememberSaveable { mutableIntStateOf(0) }
-    var started by rememberSaveable { mutableStateOf(false) }
-    var confirmed by rememberSaveable { mutableStateOf(false) }
+    var trialOptions by remember { mutableStateOf<List<UniversalIrCandidate>>(emptyList()) }
+    var current by remember { mutableIntStateOf(0) }
+    var started by remember { mutableStateOf(false) }
+    var confirmed by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(false) }
+    var exhausted by remember { mutableStateOf(false) }
     var lastTest by remember { mutableStateOf<RemoteCommand?>(null) }
-
-    val options = remember(state.irCatalog, state.irProfiles, brand, model) {
-        irCandidates(state, brand, model)
+    val options = remember(state.irCatalog, state.irProfiles, kind, brand, model) {
+        universalCandidates(state.irProfiles,state.irCatalog,type,brand,model)
     }
-    val candidate = options.getOrNull(current)
+    val candidate = trialOptions.getOrNull(current)
     val matched = candidate != null && state.irTrialProfile?.id ==
         (candidate.profile?.id ?: "irdb:" + candidate.entry?.path)
-
-    fun runTest(option: TrialCandidate?) {
+    fun runTest(option: UniversalIrCandidate?) {
         if (option == null) return
-        started = true
-        confirmed = false
-        lastTest = null
+        confirmed = false; lastTest = null; exhausted = false
+        vm.clearIrTrial()
         if (option.profile != null) {
-            vm.testIrProfile(option.profile)
-            vm.sendIrTestCommand(RemoteCommand.POWER)
-        } else if (option.entry != null) {
-            vm.testIrEntry(option.entry, sendPowerAfterLoad = true)
-        }
+            vm.testIrProfile(option.profile); vm.sendIrTestCommand(RemoteCommand.POWER)
+        } else if (option.entry != null) vm.testIrEntry(option.entry, sendPowerAfterLoad = true)
+    }
+    fun start(automatic: Boolean) {
+        trialOptions = if (automatic) options.filter{it.profile!=null}.distinctBy{it.scanKey} else options
+        if(trialOptions.isEmpty())return
+        started=true; current=0; auto=automatic; runTest(trialOptions.first())
     }
     fun next() {
-        if (options.isEmpty()) return
-        current = (current + 1) % options.size
-        vm.clearIrTrial()
-        runTest(options.getOrNull(current))
+        if(current+1>=trialOptions.size){auto=false;exhausted=true;return}
+        current += 1
+        runTest(trialOptions[current])
     }
     fun reset() {
-        started = false
-        confirmed = false
-        current = 0
-        vm.clearIrTrial()
+        auto=false;started=false;confirmed=false;current=0;exhausted=false
+        trialOptions=emptyList();vm.clearIrTrial()
     }
-
+    LaunchedEffect(auto,current,started) {
+        if(auto&&started){delay(2500L);if(auto&&started)next()}
+    }
     if (!state.irAvailable) {
-        Text("На этом телефоне ИК-передатчик недоступен. Используйте Wi-Fi.",
-            fontSize = 16.sp, color = Color(0xFFFFC0AD))
-        return
+        Text("На этом телефоне ИК-передатчик недоступен. Wi-Fi работает только с совместимыми сетевыми устройствами.",
+            fontSize=16.sp,color=Color(0xFFFFC0AD));return
     }
-
     if (!started) {
-        Text("Найдём подходящий пульт", fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(18.dp))
-        OutlinedTextField(
-            value = brand,
-            onValueChange = { brand = it; reset() },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Марка телевизора") },
-            placeholder = { Text("Например, LG") },
-            singleLine = true
-        )
+        Text("Какую технику будем подключать?",fontSize=19.sp,fontWeight=FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            popularBrands.forEach { name ->
-                FilterChip(
-                    selected = canonicalBrand(brand).equals(name, true),
-                    onClick = { brand = name; reset() },
-                    label = { Text(name, fontSize = 15.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF843044)
-                    )
-                )
+        val kinds = listOf("" to "Любая", "TV" to "ТВ", "AIR_CONDITIONER" to "Кондиционер", "AUDIO" to "Аудио",
+            "SOUNDBAR" to "Саундбар", "SET_TOP_BOX" to "Приставка", "MEDIA_PLAYER" to "Плеер", "PROJECTOR" to "Проектор",
+            "FAN" to "Вентилятор", "AIR_PURIFIER" to "Очиститель", "LIGHTING" to "Свет", "CAMERA" to "Камера", "GAME_CONSOLE" to "Консоль", "OTHER" to "Другое")
+        kinds.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                row.forEach { (value,label)->FilterChip(selected=kind==value,onClick={kind=value;reset()},label={Text(label,fontSize=12.sp)},modifier=Modifier.weight(1f)) }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value=brand,onValueChange={brand=it;reset()},modifier=Modifier.fillMaxWidth(),label={Text("Марка (необязательно)")},singleLine=true)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(value=model,onValueChange={model=it;reset()},modifier=Modifier.fillMaxWidth(),label={Text("Модель (необязательно)")},singleLine=true)
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = model,
-            onValueChange = { model = it; reset() },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Модель (необязательно)") },
-            placeholder = { Text("OLED55C3, UE55AU7100…") },
-            singleLine = true
-        )
-        Spacer(Modifier.height(22.dp))
-        if (brand.isNotBlank() && options.isEmpty()) {
-            Text("Кодов для этой марки пока нет.",
-                fontSize = 15.sp, color = muted)
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = vm::loadWorldwideIrCatalog) {
-                Text("Обновить каталог", fontSize = 15.sp)
-            }
-        } else PickerPrimary(
-            title = "Проверить пульт",
-            icon = Icons.Default.PowerSettingsNew,
-            enabled = candidate != null
-        ) { runTest(candidate) }
-        if (brand.isBlank()) {
-            Spacer(Modifier.height(12.dp))
-            Text("Сначала выберите марку.", fontSize = 15.sp, color = muted)
-        }
+        Text("Можно не знать ни марку, ни модель. Направьте ИК-порт только на нужное устройство и остановите поиск при реакции.",color=muted,fontSize=14.sp)
+        Spacer(Modifier.height(12.dp))
+        val localCount=options.filter{it.profile!=null}.distinctBy{it.scanKey}.size
+        Text("$localCount офлайн-вариантов · ${options.size} всего",fontSize=13.sp,color=muted)
+        PickerPrimary("Автопоиск пульта",Icons.Default.Search,enabled=localCount>0){start(true)}
+        OutlinedButton(onClick={start(false)},enabled=options.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("Проверять по одному")}
+        if(brand.isNotBlank()&&options.isEmpty())TextButton(onClick={brand="";model="";reset()}){Text("Искать по всем маркам")}
+        if(options.isEmpty())Text("Для этого типа пока нет совместимых кодов.",color=muted,fontSize=14.sp)
+        TextButton(onClick=vm::loadWorldwideIrCatalog){Text(if(state.isLoadingIrCatalog)"Обновление…" else "Обновить каталог")}
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    canonicalBrand(brand) + if (model.isNotBlank()) " · $model" else "",
-                    fontWeight = FontWeight.SemiBold, fontSize = 20.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(5.dp))
-                Text("Вариант ${current + 1} из ${options.size}", fontSize = 15.sp, color = muted)
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Column(Modifier.weight(1f)){
+                Text(candidate?.brand.orEmpty(),fontWeight=FontWeight.SemiBold,fontSize=20.sp)
+                Text(candidate?.label.orEmpty(),fontSize=13.sp,color=muted,maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text("Вариант ${current+1} из ${trialOptions.size}",fontSize=13.sp,color=muted)
             }
-            TextButton(onClick = { reset() }) { Text("Изменить", color = muted) }
+            TextButton(onClick={reset()}){Text("Назад",color=muted)}
         }
-        Spacer(Modifier.height(22.dp))
-        Text(
-            if (confirmed) "Телевизор реагирует!"
-            else "Включился телевизор?",
-            fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Color.White
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            if (confirmed) "Проверьте громкость и все направления джойстика. Если они не работают, попробуйте следующий вариант."
-            else "Наведите телефон на ТВ и проверьте питание.",
-            fontSize = 16.sp, color = muted, lineHeight = 22.sp
-        )
-        Spacer(Modifier.height(19.dp))
-        PickerPrimary(
-            title = if (state.isTestingIr) "Подготавливаем сигнал…" else "Повторить Power",
-            icon = Icons.Default.PowerSettingsNew,
-            enabled = !state.isTestingIr && candidate != null,
-            loading = state.isTestingIr
-        ) { runTest(candidate) }
-
-        val error = state.irTestMessage
-        if (!state.isTestingIr && error.isNotBlank() &&
-            !error.startsWith("Команда отправлена") &&
-            !error.startsWith("Наведите телефон")) {
-            Spacer(Modifier.height(13.dp))
-            Text(error, fontSize = 15.sp, color = Color(0xFFFFB9B6))
-        }
-
-        if (matched && state.irPowerTestSent && !state.isTestingIr) {
-            Spacer(Modifier.height(19.dp))
-            if (!confirmed) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = { confirmed = true },
-                        modifier = Modifier.weight(1f).height(56.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25664C))
-                    ) { Text("Да, работает", fontSize = 15.sp) }
-                    OutlinedButton(
-                        onClick = { next() },
-                        modifier = Modifier.weight(1f).height(56.dp)
-                    ) { Text("Нет, дальше", fontSize = 15.sp) }
+        Spacer(Modifier.height(16.dp))
+        if(auto){
+            Text("Ищем… Пульт не получает ответ автоматически.",color=muted,fontSize=14.sp)
+            PickerPrimary("Стоп — устройство отреагировало",Icons.Default.Check,enabled=matched&&state.irPowerTestSent){auto=false;confirmed=true}
+            OutlinedButton(onClick={auto=false},modifier=Modifier.fillMaxWidth()){Text("Пауза")}
+        }else{
+            Text(if(confirmed)"Устройство реагирует!" else if(exhausted)"Варианты закончились" else "Устройство отреагировало?",fontSize=22.sp,fontWeight=FontWeight.Bold)
+            if(!confirmed){
+                PickerPrimary(if(state.isTestingIr)"Подготавливаем сигнал…" else "Повторить питание",Icons.Default.PowerSettingsNew,enabled=!state.isTestingIr&&candidate!=null,loading=state.isTestingIr){runTest(candidate)}
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Button(onClick={confirmed=true},enabled=matched&&state.irPowerTestSent&&!state.isTestingIr,modifier=Modifier.weight(1f)){Text("Да, работает")}
+                    OutlinedButton(onClick={next()},enabled=!state.isTestingIr&&!exhausted,modifier=Modifier.weight(1f)){Text("Нет, дальше")}
                 }
-            } else {
-                val profile = state.irTrialProfile
-                if (profile != null) {
-                    Text("Код-набор: " + profile.model, fontSize = 13.sp, color = muted)
-                    IrCheckControls(profile, state.irChecks[profile.id].orEmpty(), lastTest,
-                        onSend = { cmd -> lastTest = cmd; vm.sendIrTestCommand(cmd) },
-                        onAnswer = { cmd, works -> vm.recordIrCheck(profile.id, cmd, works); lastTest = null })
-                    val navigation = listOf(RemoteCommand.UP, RemoteCommand.DOWN, RemoteCommand.LEFT, RemoteCommand.RIGHT, RemoteCommand.OK)
-                    val checks = state.irChecks[profile.id].orEmpty()
-                    val fullNav = navigation.all { checks[it] == true }
-                    Text(if (fullNav) "Джойстик подтверждён" else "Джойстик не подтверждён — пульт может работать частично.",
-                        fontSize = 13.sp, color = if (fullNav) Color(0xFF66CF95) else muted)
-                    Spacer(Modifier.height(12.dp))
-                    PickerPrimary(title = if (fullNav) "Сохранить пульт" else "Сохранить частично",
-                        icon = Icons.Default.Check) { vm.confirmIrTrial(model) }
-                    TextButton(onClick = { next() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Другой код-набор", fontSize = 15.sp)
-                    }
+                if(current>0)TextButton(onClick={current-=1;runTest(trialOptions[current])},enabled=!state.isTestingIr){Text("Предыдущий вариант")}
+                if(!exhausted&&trialOptions.drop(current).all{it.profile!=null})TextButton(onClick={auto=true}){Text("Продолжить автопоиск")}
+                if(exhausted)TextButton(onClick={reset()}){Text("Изменить параметры или обновить каталог")}
+            }else{
+                state.irTrialProfile?.takeIf{matched}?.let { profile ->
+                    if(profile.climate!=null){
+                        Text("Проверьте выключение, температуру и нужный режим. Команды отправляются только по нажатию.",fontSize=14.sp,color=muted)
+                        ClimateRemoteControls(profile,vm,trial=true)
+                    }else IrCheckControls(profile,state.irChecks[profile.id].orEmpty(),lastTest,
+                        onSend={cmd->lastTest=cmd;vm.sendIrTestCommand(cmd)},onAnswer={cmd,works->vm.recordIrCheck(profile.id,cmd,works);lastTest=null})
+                    val nav=listOf(RemoteCommand.UP,RemoteCommand.DOWN,RemoteCommand.LEFT,RemoteCommand.RIGHT,RemoteCommand.OK)
+                    val fullNav=nav.all{state.irChecks[profile.id]?.get(it)==true}
+                    if(profile.deviceType==DeviceType.TV&&!fullNav)Text("Джойстик не проверен полностью",color=muted,fontSize=13.sp)
+                    PickerPrimary(if(profile.deviceType==DeviceType.TV&&!fullNav)"Сохранить частично" else "Сохранить пульт",Icons.Default.Check){auto=false;vm.confirmIrTrial(model)}
+                    val alternatives=options.filter{it.scanKey==candidate?.scanKey&&it.key!=candidate?.key}
+                    if(alternatives.isNotEmpty())TextButton(onClick={auto=false;trialOptions=alternatives;current=0;runTest(trialOptions.first())}){Text("Другие пульты с тем же сигналом")}
+                    TextButton(onClick={confirmed=false;next()},enabled=!exhausted){Text("Другой код-набор")}
                 }
             }
         }
-        if (!confirmed) {
-            Spacer(Modifier.height(15.dp))
-            TextButton(onClick = { next() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Попробовать следующий вариант", fontSize = 15.sp, color = muted)
-            }
-        }
+        if(!state.isTestingIr&&state.irTestMessage.isNotBlank())Text(state.irTestMessage,fontSize=13.sp,color=muted)
     }
 }

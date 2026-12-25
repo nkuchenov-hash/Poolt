@@ -17,8 +17,8 @@ android {
         applicationId = "app.poolt"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "0.26.1"
+        versionCode = 30
+        versionName = "0.27.0"
     }
     signingConfigs {
         if (!permanentKeystore.isNullOrBlank()) {
@@ -60,4 +60,5 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -2,6 +2,12 @@ name: Internal Android debug build (not for installation)
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'scripts/update-climate-catalog.py'
+      - '*.gradle.kts'
+      - '.github/workflows/android-debug.yml'
 
 permissions:
   contents: read
@@ -26,7 +32,10 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Compile internal debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
+      - name: Validate bundled climate catalog
+        run: python3 scripts/test-climate-catalog.py
 
       - name: Upload internal test APK (not an upgrade)
         uses: actions/upload-artifact@v4
