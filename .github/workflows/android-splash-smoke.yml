@@ -61,6 +61,9 @@ jobs:
             adb shell wm size 720x1280
             adb shell wm density 320
             adb shell am instrument -w -e class app.poolt.RemoteEntryPointsTest app.poolt.test/androidx.test.runner.AndroidJUnitRunner | tee pool-ui-test.log
+            for name in pool-pairing-unknown pool-pairing-dexp pool-remote-fixed pool-keypad-fixed; do
+              adb pull "/sdcard/Android/data/app.poolt/files/$name.png" "$name.png" || true
+            done
             grep -q 'OK (2 tests)' pool-ui-test.log
 
       - name: Upload screenshot evidence
