@@ -35,8 +35,12 @@ class IrProfileRepository(private val context: Context) {
         parse(context.assets.open("ir_catalog.json").bufferedReader().use { it.readText() })
     }
     private val community by lazy {
-        runCatching { GZIPInputStream(context.assets.open("community_ir_catalog.json.gz"))
-            .bufferedReader().use { parse(it.readText()) } }.getOrDefault(emptyList())
+        // AAPT transparently expands .gz assets and removes the suffix.
+        // Prefer the actual packaged JSON; retain support for unexpanded assets.
+        runCatching { context.assets.open("community_ir_catalog.json")
+            .bufferedReader().use { parse(it.readText()) } }
+            .recoverCatching { GZIPInputStream(context.assets.open("community_ir_catalog.json.gz"))
+                .bufferedReader().use { parse(it.readText()) } }.getOrDefault(emptyList())
     }
 
     fun cached(): List<IrProfile> {
