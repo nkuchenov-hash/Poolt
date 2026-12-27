@@ -450,6 +450,11 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
             kinds.forEach { (value,label)->FilterChip(selected=kind==value,onClick={kind=value;reset()},label={Text(label,fontSize=13.sp)}) }
         }
         Spacer(Modifier.height(8.dp))
+        if (type==DeviceType.TV) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                listOf("Любая марка","DEXP","LG","Samsung","Sony","Philips","Haier","TCL","Hisense","Xiaomi").forEach { label ->
+                    FilterChip(selected=if(label=="Любая марка")brand.isBlank() else brand.equals(label,true),onClick={brand=if(label=="Любая марка")"" else label;reset()},label={Text(label)},modifier=Modifier.testTag("brand-hint-$label"))
+                }
+            }
         if (brand.isNotBlank()) Text(
             if (exactOptions.isEmpty()) "Точных кодов марки нет — подберём совместимые из всей категории."
             else "Сначала коды выбранной марки, затем совместимые варианты.",
@@ -464,11 +469,6 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
         TextButton(onClick={details=!details},modifier=Modifier.fillMaxWidth()){Text(if(details)"Скрыть марку и модель" else "Уточнить марку или модель (необязательно)")}
         if(details) {
             OutlinedTextField(value=brand,onValueChange={brand=it;reset()},modifier=Modifier.fillMaxWidth(),label={Text("Марка (необязательно)")},singleLine=true)
-            if (type==DeviceType.TV) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                listOf("DEXP","LG","Samsung","Sony","Philips","Haier","TCL","Hisense","Xiaomi").forEach { label ->
-                    FilterChip(selected=brand.equals(label,true),onClick={brand=label;reset()},label={Text(label)},modifier=Modifier.testTag("brand-hint-$label"))
-                }
-            }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(value=model,onValueChange={model=it;reset()},modifier=Modifier.fillMaxWidth(),label={Text("Модель (необязательно)")},singleLine=true)
         }
