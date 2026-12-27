@@ -16,6 +16,10 @@ class IrTransmitter(context: Context) {
     fun send(profile: IrProfile, command: RemoteCommand): Result<Unit> = runCatching {
         val ir = manager ?: error("ИК-модуль недоступен")
         if (!ir.hasIrEmitter()) error("На устройстве не найден ИК-передатчик")
+        profile.rawCommands[command]?.let { raw ->
+            ir.transmit(raw.frequency, raw.timings.toIntArray())
+            return@runCatching
+        }
         val climate = profile.climate
         val pattern = if (climate != null) {
             require(command == RemoteCommand.POWER) { "Выберите климатический режим" }

@@ -3,12 +3,14 @@ name: Android Splash Screenshot Test
 on:
   push:
     branches: [ main ]
+  pull_request:
+    paths: ['app/**', '.github/workflows/android-splash-smoke.yml']
   workflow_dispatch:
 
 jobs:
   screenshot:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - uses: actions/checkout@v4
@@ -25,16 +27,22 @@ jobs:
           gradle-version: '8.11.1'
 
       - name: Build APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
 
+      - name: Enable accelerator when exposed by the runner
+        run: |
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
       - name: Capture startup and remote screens
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 30
           arch: x86_64
           profile: pixel_6
           target: google_apis
           disable-animations: true
+          emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -49,11 +57,22 @@ jobs:
             sleep 2
             adb shell screencap -p /sdcard/poolt-home.png
             adb pull /sdcard/poolt-home.png pool-home.png
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell wm size 720x1280
+            adb shell wm density 320
+            adb shell am instrument -w -e class app.poolt.RemoteEntryPointsTest app.poolt.test/androidx.test.runner.AndroidJUnitRunner | tee pool-ui-test.log
+            adb pull /sdcard/Android/data/app.poolt/files/pool-pairing-unknown.png pool-pairing-unknown.png || true
+            adb pull /sdcard/Android/data/app.poolt/files/pool-pairing-dexp.png pool-pairing-dexp.png || true
+            adb pull /sdcard/Android/data/app.poolt/files/pool-remote-fixed.png pool-remote-fixed.png || true
+            adb pull /sdcard/Android/data/app.poolt/files/pool-keypad-fixed.png pool-keypad-fixed.png || true
+            grep -q 'OK (2 tests)' pool-ui-test.log
 
       - name: Upload screenshot evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Poolt-screenshots
-          path: pool-*.png
+          path: |
+            pool-*.png
+            pool-ui-test.log
           if-no-files-found: warn

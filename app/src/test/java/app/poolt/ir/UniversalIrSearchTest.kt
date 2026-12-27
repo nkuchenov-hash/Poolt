@@ -19,6 +19,30 @@ class UniversalIrSearchTest {
         assertEquals(3,found.size);assertEquals(2,found.distinctBy{it.scanKey}.size)
         assertEquals("a",universalCandidates(all,emptyList(),DeviceType.TV,"лджи","").single().profile!!.id)
     }
+    @Test fun unknownDexpBrandNeverBlocksTvSearch() {
+        val samsung=profile("s","Samsung",DeviceType.TV,3).copy(protocol=IrProtocolType.SAMSUNG32)
+        val all=listOf(samsung,profile("l","LG",DeviceType.TV,2),profile("a","Midea",DeviceType.AIR_CONDITIONER,4))
+        val found=discoveryCandidates(all,emptyList(),DeviceType.TV,"dexp","")
+        assertEquals(listOf("l","s"),found.map{it.profile!!.id})
+        assertEquals(listOf("l","s"),discoveryCandidates(all,emptyList(),DeviceType.TV,"Дексп","").map{it.profile!!.id})
+        assertEquals("LG",found.first().brand) // never mislabel a fallback as exact DEXP
+        assertEquals(2,discoveryCandidates(all,emptyList(),DeviceType.TV,"unknown-model","").size)
+    }
+    @Test fun brandAndModelPrioritizeButNeverExcludeOtherCompatibleDevices() {
+        val all=listOf(profile("a","LG",DeviceType.TV,1),profile("b","Sony",DeviceType.TV,2),
+            profile("c","LG",DeviceType.TV,3).copy(model="Exact-123"))
+        val found=discoveryCandidates(all,emptyList(),DeviceType.TV,"LG","Exact-123")
+        assertEquals(listOf("c","a","b"),found.map{it.profile!!.id})
+        assertEquals(3,discoveryCandidates(all,emptyList(),null,"","").size)
+    }
+    @Test fun onlineOnlyAndDistinctRawSignalsAreSearchable() {
+        val online=IrCatalogEntry("Test/TV/1.csv","Test","TV","1")
+        assertEquals(online,discoveryCandidates(emptyList(),listOf(online),DeviceType.TV,"DEXP","").single().entry)
+        fun raw(id:String,timing:Int)=profile(id,"Brand",DeviceType.TV,0).copy(protocol=IrProtocolType.RAW,
+            rawCommands=mapOf(RemoteCommand.POWER to IrRawSignal(38000,listOf(9000,timing,560,560))))
+        val found=discoveryCandidates(listOf(raw("a",4000),raw("b",4000),raw("c",4500)),emptyList(),DeviceType.TV,"","")
+        assertEquals(3,found.size);assertEquals(2,found.distinctBy{it.scanKey}.size)
+    }
     @Test fun broadlinkPacketUsesKnownTicksAndRejectsBadLength() {
         fun b64(vararg a:Int)=Base64.getEncoder().encodeToString(a.map{it.toByte()}.toByteArray())
         val p=b64(0x26,0,6,0,0,1,0,17,17,17)

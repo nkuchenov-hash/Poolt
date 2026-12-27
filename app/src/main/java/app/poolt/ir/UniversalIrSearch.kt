@@ -40,10 +40,12 @@ private fun canonicalBrand(text: String): String = when (text.trim().lowercase()
     "мидеа", "мидея" -> "Midea"
     "гри", "гре" -> "Gree"
     "баллу" -> "Ballu"
+    "дексп", "дэксп", "dexp" -> "DEXP"
     else -> text.trim()
 }
 private fun token(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 private fun family(p: IrProfile): String = p.climate?.test?.let { "ac:$it" }
+    ?: p.rawCommands[RemoteCommand.POWER]?.let { "raw:${p.deviceType}:${it.frequency}:${it.timings.joinToString(",")}" }
     ?: "${p.deviceType}:${p.protocol}:${p.frequency}:${p.address}:${p.subAddress}:${p.commands[RemoteCommand.POWER]}"
 private val usualAc = listOf("Midea","Gree","Ballu","Haier","Hisense","AUX","TCL","Daikin","Mitsubishi Electric","LG","Samsung","Panasonic","Royal Clima","Electrolux")
 private val usualTv = listOf("LG","Samsung","Sony","Philips","Haier","TCL","Hisense","Xiaomi","Panasonic")
@@ -73,4 +75,24 @@ fun universalCandidates(profiles: List<IrProfile>, entries: List<IrCatalogEntry>
         .sortedWith(compareByDescending<IrCatalogEntry>{model.isNotBlank()&&token(it.deviceType).contains(model)}.thenBy{rank(it.brand)}.thenBy{it.path})
         .distinctBy{it.path}.map{UniversalIrCandidate("irdb:"+it.path,it.deviceType+" · "+it.codeSet,entry=it)}.toList()
     return bundled+external
+}
+
+/** Brand/model are hints, not requirements. Keep real source identities and all
+ * compatible alternatives when a brand is absent, rebranded or incomplete. */
+fun discoveryCandidates(profiles: List<IrProfile>, entries: List<IrCatalogEntry>, type: DeviceType?,
+    brandInput: String, modelInput: String): List<UniversalIrCandidate> {
+    val brand = canonicalBrand(brandInput)
+    val exact = if (brand.isBlank()) emptyList() else
+        universalCandidates(profiles, entries, type, brand, modelInput)
+    val rest = universalCandidates(profiles, entries, type, "", modelInput)
+    // DEXP explicitly recommends NEC power-code search for certain televisions.
+    // These are candidates, not a claim that an unrelated code set is DEXP.
+    val ranked = if (brand.equals("DEXP", true) && type == DeviceType.TV)
+        rest.sortedBy { c ->
+            when (c.profile?.protocol) {
+                IrProtocolType.NEC, IrProtocolType.NEC_EXT -> 0
+                else -> 1
+            }
+        } else rest
+    return (exact + ranked).distinctBy { it.key }
 }

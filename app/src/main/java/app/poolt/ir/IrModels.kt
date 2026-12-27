@@ -12,6 +12,8 @@ data class IrCatalogEntry(
     val codeSet: String
 )
 
+data class IrRawSignal(val frequency: Int, val timings: List<Int>)
+
 data class IrProfile(
     val id: String,
     val brand: String,
@@ -22,5 +24,6 @@ data class IrProfile(
     val address: Int = 0,
     val subAddress: Int = -1,
     val commands: Map<RemoteCommand, Int> = emptyMap(),
-    val climate: ClimateDescriptor? = null
+    val climate: ClimateDescriptor? = null,
+    val rawCommands: Map<RemoteCommand, IrRawSignal> = emptyMap()
 )

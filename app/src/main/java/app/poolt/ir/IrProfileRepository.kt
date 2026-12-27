@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.zip.GZIPInputStream
 
 class IrProfileRepository(private val context: Context) {
     companion object {
@@ -30,14 +31,20 @@ class IrProfileRepository(private val context: Context) {
 
     fun climateFrames(profile: IrProfile): List<ClimateFrame> = climate.frames(profile)
 
+    private val bundled by lazy {
+        parse(context.assets.open("ir_catalog.json").bufferedReader().use { it.readText() })
+    }
+    private val community by lazy {
+        runCatching { GZIPInputStream(context.assets.open("community_ir_catalog.json.gz"))
+            .bufferedReader().use { parse(it.readText()) } }.getOrDefault(emptyList())
+    }
+
     fun cached(): List<IrProfile> {
-        val json = prefs.getString(KEY_JSON, null)
-            ?: context.assets.open("ir_catalog.json").bufferedReader().use { it.readText() }
-        val base = parse(json)
+        val base = prefs.getString(KEY_JSON, null)?.let { runCatching { parse(it) }.getOrDefault(emptyList()) }.orEmpty()
         val extra = prefs.getString(KEY_DOWNLOADED, null)?.let { saved ->
             runCatching { parse(saved) }.getOrDefault(emptyList())
         }.orEmpty()
-        return (base + extra + climateProfiles).distinctBy { it.id }
+        return (base + bundled + community + extra + climateProfiles).distinctBy { it.id }
     }
 
     fun refresh(url: String = DEFAULT_URL): Result<List<IrProfile>> = runCatching {
@@ -170,7 +177,7 @@ class IrProfileRepository(private val context: Context) {
             id = "irdb:" + entry.path,
             brand = entry.brand,
             model = entry.deviceType + " · " + entry.codeSet,
-            deviceType = mapDeviceType(entry.deviceType),
+            deviceType = irDeviceType(entry.deviceType),
             frequency = 38000,
             protocol = resolved,
             address = device,
@@ -278,7 +285,22 @@ class IrProfileRepository(private val context: Context) {
                         protocol = IrProtocolType.valueOf(item.getString("protocol")),
                         address = parseInt(item.opt("address")),
                         subAddress = parseInt(item.opt("subAddress")),
-                        commands = commands
+                        commands = commands,
+                        rawCommands = buildMap {
+                            val raw = item.optJSONObject("rawCommands")
+                            if (raw != null) {
+                                for (key in raw.keys()) {
+                                    val cmd = runCatching { RemoteCommand.valueOf(key) }.getOrNull() ?: continue
+                                    val data = raw.getJSONObject(key)
+                                    val frequency = data.getInt("frequency")
+                                    val values = data.getJSONArray("timings")
+                                    val timings = List(values.length()) { values.getInt(it) }
+                                    require(frequency in 20000..60000 && timings.size in 4..1200 &&
+                                        timings.all { it > 0 } && timings.sumOf { it.toLong() } <= 1900000)
+                                    put(cmd, IrRawSignal(frequency, timings))
+                                }
+                            }
+                        }
                     )
                 )
             }
