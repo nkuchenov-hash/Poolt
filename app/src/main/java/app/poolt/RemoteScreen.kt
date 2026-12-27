@@ -77,6 +77,15 @@ fun RemoteScreen(vm: MainViewModel) {
     }
     Scaffold(
         containerColor = ScreenBg,
+        bottomBar = {
+            val tvControls = state.mode != ControlMode.IR ||
+                state.selectedIrProfile == null ||
+                state.selectedIrProfile?.deviceType == app.poolt.core.DeviceType.TV
+            if (tvControls) Column(
+                Modifier.fillMaxWidth().background(ScreenBg).navigationBarsPadding()
+                    .padding(horizontal = 13.dp, vertical = 6.dp)
+            ) { MoreRemoteKeys(send, feedback) }
+        },
         topBar = {
             Column(
                 Modifier.fillMaxWidth().background(ScreenBg)
@@ -118,7 +127,8 @@ fun RemoteScreen(vm: MainViewModel) {
                 val selectedName = when (state.mode) {
                     ControlMode.IR -> state.selectedIrProfile?.let { p ->
                         val model = state.irUserModels[p.id]?.takeIf { it.isNotBlank() }
-                        if (model != null) "${p.brand} · $model" else "${p.brand} · ${p.model.removePrefix(p.brand + "_")}"
+                        val brand = state.irUserBrands[p.id]?.takeIf { it.isNotBlank() } ?: p.brand
+                        if (model != null) "$brand · $model" else if (brand != p.brand) "$brand · ИК-пульт" else "$brand · ${p.model.removePrefix(p.brand + "_")}"
                     }
                     ControlMode.WIFI -> state.selected?.let {
                         it.brand?.let { brand ->
@@ -204,7 +214,7 @@ fun RemoteScreen(vm: MainViewModel) {
           val actionHeight = if (compact) 57.dp else 66.dp
           val rockerHeight = actionHeight * 2 + 6.dp
           val extraHeight = if (state.mode == ControlMode.WIFI && state.selected != null && state.selected?.isOnline != true) 48.dp else 0.dp
-          val dialLimit = (maxHeight - quickSize - rockerHeight - 48.dp - 46.dp - 44.dp - extraHeight).coerceIn(156.dp, 250.dp)
+          val dialLimit = (maxHeight - quickSize - rockerHeight - 48.dp - 32.dp - extraHeight).coerceIn(156.dp, 250.dp)
           val minimumRemoteHeight = (maxHeight - 6.dp - extraHeight).coerceAtLeast(0.dp)
           Column(
               Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -363,7 +373,6 @@ fun RemoteScreen(vm: MainViewModel) {
                     }
                 }
 
-                MoreRemoteKeys(send, feedback)
             }
             if (state.mode == ControlMode.WIFI &&
                 state.selected != null && state.selected?.isOnline != true
@@ -403,6 +412,8 @@ fun RemoteScreen(vm: MainViewModel) {
                     .padding(horizontal = 22.dp, vertical = 14.dp)
             ) {
                 Text("Настройки приложения", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+                Text("Версия $version", color = SoftText, fontSize = 12.sp)
                 Spacer(Modifier.height(18.dp))
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -692,7 +703,7 @@ private fun MoreRemoteKeys(onCommand: (RemoteCommand) -> Unit, feedback: () -> U
             contentColor = White
         ) {
             Column(
-                Modifier.fillMaxWidth().navigationBarsPadding()
+                Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
                     .padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

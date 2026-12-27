@@ -18,7 +18,12 @@ internal val irButtonLabels = listOf(
     RemoteCommand.UP to "↑", RemoteCommand.OK to "OK", RemoteCommand.DOWN to "↓",
     RemoteCommand.LEFT to "←", RemoteCommand.RIGHT to "→", RemoteCommand.BACK to "Назад",
     RemoteCommand.HOME to "Домой", RemoteCommand.MENU to "Меню", RemoteCommand.SOURCE to "Вход",
-    RemoteCommand.MUTE to "Mute", RemoteCommand.CHANNEL_UP to "CH+", RemoteCommand.CHANNEL_DOWN to "CH−"
+    RemoteCommand.MUTE to "Mute", RemoteCommand.CHANNEL_UP to "CH+", RemoteCommand.CHANNEL_DOWN to "CH−",
+    RemoteCommand.NUMBER_0 to "0", RemoteCommand.NUMBER_1 to "1", RemoteCommand.NUMBER_2 to "2",
+    RemoteCommand.NUMBER_3 to "3", RemoteCommand.NUMBER_4 to "4", RemoteCommand.NUMBER_5 to "5",
+    RemoteCommand.NUMBER_6 to "6", RemoteCommand.NUMBER_7 to "7", RemoteCommand.NUMBER_8 to "8",
+    RemoteCommand.NUMBER_9 to "9", RemoteCommand.PLAY_PAUSE to "▶/Ⅱ", RemoteCommand.REWIND to "◀◀",
+    RemoteCommand.FAST_FORWARD to "▶▶", RemoteCommand.GUIDE to "Гид", RemoteCommand.INFO to "Инфо"
 )
 
 @Composable
@@ -63,8 +68,8 @@ internal fun CurrentIrRemotePanel(state: MainUiState, vm: MainViewModel, onClose
         .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text("Текущий пульт", fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text(profile.brand, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Text("Код-набор: " + profile.model, fontSize = 13.sp, color = Color(0xFFB7B5BE))
+        Text(state.irUserBrands[profile.id] ?: profile.brand, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Код-набор: " + profile.brand + " · " + profile.model, fontSize = 13.sp, color = Color(0xFFB7B5BE))
         Text("ИК · " + profile.protocol.name + " · " + profile.commands.size + " команд", fontSize = 13.sp)
         if(profile.deviceType==app.poolt.core.DeviceType.TV) Text("Джойстик: " + nav.count { checks[it] == true } + "/5 подтверждено · " +
             nav.count { it in profile.commands } + "/5 кодов", fontSize = 13.sp)
@@ -85,7 +90,7 @@ internal fun CurrentIrRemotePanel(state: MainUiState, vm: MainViewModel, onClose
             Text("Другие сохранённые пульты", fontWeight = FontWeight.SemiBold)
             saved.forEach { p ->
                 TextButton(onClick = { vm.selectSavedIrProfile(p); onClose() }, modifier = Modifier.fillMaxWidth()) {
-                    Text(p.brand + " · " + (state.irUserModels[p.id]?.takeIf { it.isNotBlank() } ?: p.model))
+                    Text((state.irUserBrands[p.id] ?: p.brand) + " · " + (state.irUserModels[p.id]?.takeIf { it.isNotBlank() } ?: p.model))
                 }
             }
         }

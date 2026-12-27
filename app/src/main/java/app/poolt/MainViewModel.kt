@@ -39,6 +39,7 @@ data class MainUiState(
     val selectedIrProfile: IrProfile? = null,
     val irVerified: Boolean = false,
     val irUserModels: Map<String, String> = emptyMap(),
+    val irUserBrands: Map<String, String> = emptyMap(),
     val irChecks: Map<String, Map<RemoteCommand, Boolean>> = emptyMap(),
     val irCommandError: String = "",
     val irPickerPrefill: Boolean = false,
@@ -105,6 +106,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             savedIrProfileIds = selectionPrefs.getStringSet("saved_ir_profiles", emptySet())?.toSet() ?: emptySet(),
             irAvailable = irTransmitter.hasEmitter,
             irProfiles = initialProfiles,
+            irUserBrands = selectionPrefs.all.filterKeys { it.startsWith("ir_brand:") }
+                .mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("ir_brand:") to it } }.toMap(),
             irUserModels = selectionPrefs.all.filterKeys { it.startsWith("ir_model:") }
                 .mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("ir_model:") to it } }.toMap(),
             irChecks = selectionPrefs.all.filterKeys { it.startsWith("ir_checks:") }
@@ -495,10 +498,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun withContextSafeIrSend(profile: IrProfile, command: RemoteCommand): Result<Unit> =
         irTransmitter.send(profile, command)
 
-    fun confirmIrTrial(model: String = "") {
+    fun confirmIrTrial(model: String = "", brand: String = "") {
         val profile = _state.value.irTrialProfile ?: return
         if (!_state.value.irPowerTestSent) return
         if (model.isNotBlank()) setIrUserModel(profile.id, model)
+        if (brand.isNotBlank()) {
+            val label = brand.trim().take(80)
+            selectionPrefs.edit().putString("ir_brand:" + profile.id, label).apply()
+            _state.value = _state.value.copy(irUserBrands = _state.value.irUserBrands + (profile.id to label))
+        }
         recordIrCheck(profile.id, RemoteCommand.POWER, true)
         selectionPrefs.edit().putString("selected_ir", profile.id)
             .putString("verified_ir", profile.id).putString("mode", "IR").apply()

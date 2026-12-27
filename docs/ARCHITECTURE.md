@@ -34,7 +34,7 @@ Compose UI → MainViewModel → DriverRegistry → DeviceDriver implementation 
 
 ## Universal IR pairing and climate state captures (0.27.0)
 
-- `ir/UniversalIrSearch.kt` ranks optional category/brand/model matches across the local profiles and IRDB catalog; online-only code sets are manual, offline automatic scan is bounded and user-controlled. Identical test signals are grouped for auto search; alternative remotes remain available.
+- `ir/UniversalIrSearch.kt` ranks optional category/brand/model matches across the local profiles and IRDB catalog; optional brand/model rank exact candidates, then cross-brand fallbacks; online code sets wait until loading completes before a paced automatic test, and scanning is user-controlled. Identical test signals are grouped for auto search; alternative remotes remain available.
 - `EasyDevicePicker.kt` is the primary type-independent setup; `CurrentIrRemotePanel.kt` and `RemoteScreen.kt` preserve TV controls but display supported commands for other types.
 - `ir/ClimateCatalog.kt` loads the SmartIR index and selected ZIP entry; `ClimateRemoteControls.kt` offers only captured mode/fan/swing/temperature values. `IrTransmitter.kt` decodes captured Broadlink packets with duration bounds and sends 38 kHz IR through Android's ConsumerIrManager. No feedback from the appliance is assumed.
 - `scripts/update-climate-catalog.py` and `scripts/test-climate-catalog.py` preserve source/license and validate offline state captures. Tests establish parsing, not universal hardware coverage.

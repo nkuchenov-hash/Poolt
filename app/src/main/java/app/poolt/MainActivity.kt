@@ -17,6 +17,7 @@ import androidx.core.view.doOnLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -184,7 +185,8 @@ class MainActivity : ComponentActivity() {
         window.decorView.postDelayed({
             if (isFinishing || isDestroyed || splashFinished) return@postDelayed
             splashFinished = true
-            enableEdgeToEdge()
+            enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT))
             setContent {
                 MaterialTheme(
                     colorScheme = darkColorScheme(
