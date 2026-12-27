@@ -14,6 +14,8 @@ import app.poolt.core.DeviceType
 import app.poolt.core.RemoteCommand
 import app.poolt.ir.IrProfile
 import app.poolt.ir.IrProtocolType
+import app.poolt.ir.IrProfileRepository
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +31,16 @@ class RemoteEntryPointsTest {
             output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
         }
+    }
+
+    @Test fun actualPackagedAndroidCatalogLoadsTheEntireCommunitySupplement() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val profiles = IrProfileRepository(ctx).cached()
+        val added = profiles.filter { it.id.startsWith("community:") }
+        assertEquals(649, added.size)
+        assertEquals(130, added.count { it.rawCommands.isNotEmpty() })
+        assertTrue(added.any { it.deviceType == DeviceType.LIGHTING })
+        assertTrue(added.any { it.deviceType == DeviceType.AIR_PURIFIER })
     }
 
     @Test fun noBrandAndUnknownDexpShowAutoSearchBeforeModelInput() {
