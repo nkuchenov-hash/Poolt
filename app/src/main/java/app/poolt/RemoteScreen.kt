@@ -211,7 +211,7 @@ fun RemoteScreen(vm: MainViewModel) {
           // Scaffold already includes the system navigation inset. Use the actual available height.
           val compact = maxHeight < 520.dp
           val quickSize = if (compact) 48.dp else 56.dp
-          val actionHeight = if (compact) 57.dp else 70.dp
+          val actionHeight = if (compact) 54.dp else 70.dp
           val keyGap = if (compact) 9.dp else 12.dp
           val rockerHeight = actionHeight * 2 + keyGap
           val extraHeight = if (state.mode == ControlMode.WIFI && state.selected != null && state.selected?.isOnline != true) 60.dp else 0.dp

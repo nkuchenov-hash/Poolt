@@ -25,7 +25,10 @@ class RemoteEntryPointsTest {
     @get:Rule val compose = createComposeRule()
 
     private fun capture(name: String) {
+        compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        Thread.sleep(500) // wait for the real Android compositor, including sheet animations
         val output = File(instrumentation.targetContext.filesDir, name)
         requireNotNull(instrumentation.uiAutomation.takeScreenshot()).let { bitmap ->
             output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -48,8 +51,14 @@ class RemoteEntryPointsTest {
         val profile = IrProfile("test","LG","Example",DeviceType.TV,38000,
             IrProtocolType.NEC,1,-1,mapOf(RemoteCommand.POWER to 1))
         compose.setContent {
-            MaterialTheme(colorScheme=darkColorScheme()) {
-                DevicePickerContent(MainUiState(irAvailable=true,irProfiles=listOf(profile)),vm)
+            MaterialTheme(colorScheme=darkColorScheme(
+                primary=androidx.compose.ui.graphics.Color(0xFFE6263E),
+                onSurface=androidx.compose.ui.graphics.Color.White
+            )) {
+                androidx.compose.material3.Surface(color=androidx.compose.ui.graphics.Color(0xFF17171B),
+                    contentColor=androidx.compose.ui.graphics.Color.White) {
+                    DevicePickerContent(MainUiState(irAvailable=true,irProfiles=listOf(profile)),vm)
+                }
             }
         }
         compose.onNodeWithText("Автопоиск пульта").assertIsDisplayed().assertIsEnabled()

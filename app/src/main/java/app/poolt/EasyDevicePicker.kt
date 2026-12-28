@@ -93,7 +93,7 @@ fun DevicePickerContent(state: MainUiState, vm: MainViewModel) {
                         .padding(vertical = 13.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                 }
             }
         }
@@ -450,7 +450,7 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
                 Icon(Icons.Default.Devices, null, tint = muted)
                 Spacer(Modifier.width(12.dp))
                 Text(kinds.firstOrNull { it.first == kind }?.second ?: "Все устройства",
-                    modifier = Modifier.weight(1f), fontSize = 17.sp)
+                    modifier = Modifier.weight(1f), fontSize = 17.sp, color = Color.White)
                 Icon(Icons.Default.KeyboardArrowDown, "Тип устройства", tint = muted)
             }
             DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false },
@@ -485,7 +485,7 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
                         selectedHint = option; query = option.label; reset(); focusManager.clearFocus()
                     }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(option.label, Modifier.weight(1f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(option.label, Modifier.weight(1f), fontSize = 15.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Icon(Icons.Default.ChevronRight, null, tint = muted)
                     }
                 }
