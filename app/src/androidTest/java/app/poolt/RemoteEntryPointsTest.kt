@@ -85,8 +85,9 @@ class RemoteEntryPointsTest {
         capture("pool-remote-fixed.png")
         compose.onNodeWithText("Цифры и медиакнопки").performClick()
         compose.onNodeWithText("Клавиатура пульта").assertIsDisplayed()
-        compose.onNodeWithText("1",substring=false).assertExists()
-        compose.onNodeWithText("▶/Ⅱ",substring=false).assertExists()
+        compose.onNodeWithText("1",substring=false).assertIsDisplayed()
+        compose.onNodeWithText("0",substring=false).assertIsDisplayed()
+        compose.onNodeWithText("▶/Ⅱ",substring=false).assertIsDisplayed()
         capture("pool-keypad-fixed.png")
     }
 }

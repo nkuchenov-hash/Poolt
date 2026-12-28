@@ -704,6 +704,7 @@ private fun MoreRemoteKeys(onCommand: (RemoteCommand) -> Unit, feedback: () -> U
     if (expanded) {
         ModalBottomSheet(
             onDismissRequest = { expanded = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = Color(0xFF17171B),
             contentColor = White
         ) {
