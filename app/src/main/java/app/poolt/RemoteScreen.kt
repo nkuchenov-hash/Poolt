@@ -209,12 +209,17 @@ fun RemoteScreen(vm: MainViewModel) {
               }
           }else{
           // Scaffold already includes the system navigation inset. Use the actual available height.
-          val compact = maxHeight < 600.dp
+          val compact = maxHeight < 520.dp
           val quickSize = if (compact) 48.dp else 56.dp
-          val actionHeight = if (compact) 57.dp else 66.dp
-          val rockerHeight = actionHeight * 2 + 6.dp
-          val extraHeight = if (state.mode == ControlMode.WIFI && state.selected != null && state.selected?.isOnline != true) 48.dp else 0.dp
-          val dialLimit = (maxHeight - quickSize - rockerHeight - 48.dp - 32.dp - extraHeight).coerceIn(156.dp, 250.dp)
+          val actionHeight = if (compact) 57.dp else 70.dp
+          val keyGap = if (compact) 9.dp else 12.dp
+          val rockerHeight = actionHeight * 2 + keyGap
+          val extraHeight = if (state.mode == ControlMode.WIFI && state.selected != null && state.selected?.isOnline != true) 60.dp else 0.dp
+          // Spend spare height between control groups instead of leaving two empty bands.
+          val groupGap = if (compact) 12.dp else ((maxHeight - 510.dp - extraHeight) / 4).coerceIn(18.dp, 40.dp)
+          val dialToggleGap = if (compact) 12.dp else 20.dp
+          val dialLimit = (maxHeight - quickSize - rockerHeight - 48.dp - dialToggleGap - groupGap * 2 - 22.dp - extraHeight)
+              .coerceIn(156.dp, 280.dp)
           val minimumRemoteHeight = (maxHeight - 6.dp - extraHeight).coerceAtLeast(0.dp)
           Column(
               Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -227,7 +232,7 @@ fun RemoteScreen(vm: MainViewModel) {
                 Modifier.fillMaxWidth().heightIn(min = minimumRemoteHeight)
                     .padding(horizontal = 1.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.spacedBy(groupGap, Alignment.CenterVertically)
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 5.dp),
@@ -273,7 +278,7 @@ fun RemoteScreen(vm: MainViewModel) {
                             PhysicalCompassPad(dialSize, send)
                         }
 
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(dialToggleGap))
                         Row(
                             Modifier.clip(RoundedCornerShape(23.dp))
                                 .background(Brush.verticalGradient(listOf(
@@ -327,7 +332,7 @@ fun RemoteScreen(vm: MainViewModel) {
                     val rockerWidth = if (maxWidth < 325.dp) 58.dp else 66.dp
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(keyGap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         NeonRocker(
@@ -338,11 +343,11 @@ fun RemoteScreen(vm: MainViewModel) {
                         )
                         Column(
                             Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(keyGap)
                         ) {
                             Row(
                                 Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(keyGap)
                             ) {
                                 CompactActionKey(
                                     Icons.Default.ArrowBack, "Назад", Modifier.weight(1f), actionHeight
@@ -353,7 +358,7 @@ fun RemoteScreen(vm: MainViewModel) {
                             }
                             Row(
                                 Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(keyGap)
                             ) {
                                 CompactActionKey(
                                     Icons.Default.Menu, "Меню", Modifier.weight(1f), actionHeight

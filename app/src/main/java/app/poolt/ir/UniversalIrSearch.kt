@@ -96,3 +96,43 @@ fun discoveryCandidates(profiles: List<IrProfile>, entries: List<IrCatalogEntry>
         } else rest
     return (exact + ranked).distinctBy { it.key }
 }
+
+/** Search real catalog names, plus widely used rebranded devices supported by discovery. */
+data class IrSearchHint(val brand: String, val model: String = "") {
+    val label: String get() = listOf(brand, model).filter { it.isNotBlank() }.joinToString(" ")
+}
+fun irSearchHints(profiles: List<IrProfile>, entries: List<IrCatalogEntry>, type: DeviceType?): List<IrSearchHint> {
+    val local = profiles.filter { type == null || it.deviceType == type }
+    val remote = entries.filter { type == null || irDeviceType(it.deviceType) == type }
+    val brands = (local.map { it.brand } + remote.map { it.brand } +
+        if (type == null || type == DeviceType.TV) listOf("DEXP") else emptyList())
+        .distinctBy { token(it) }.filter { it.isNotBlank() }.map { IrSearchHint(it) }
+    val models = local.map { IrSearchHint(it.brand, it.model.removePrefix(it.brand + "_")) }
+    return (brands + models).distinctBy { token(it.label) }.sortedWith(compareBy<IrSearchHint> { it.brand.lowercase() }.thenBy { it.model })
+}
+fun matchingIrHints(hints: List<IrSearchHint>, query: String): List<IrSearchHint> {
+    val q = query.trim()
+    if (q.isEmpty()) return emptyList()
+    val normalized = token(canonicalBrand(q))
+    return hints.filter { token(it.label).contains(normalized) || token(it.model).contains(normalized) }
+        .sortedWith(compareBy<IrSearchHint> {
+            when {
+                token(it.label) == normalized -> 0
+                token(it.label).startsWith(normalized) -> 1
+                token(it.model).startsWith(normalized) -> 2
+                else -> 3
+            }
+        }.thenBy { it.model.isNotBlank() }.thenBy { it.label.length }).take(5)
+}
+fun resolveIrHint(hints: List<IrSearchHint>, query: String): IrSearchHint {
+    val q = query.trim()
+    if (q.isBlank()) return IrSearchHint("")
+    val canonical = canonicalBrand(q)
+    hints.firstOrNull { token(it.label) == token(canonical) }?.let { return it }
+    hints.firstOrNull { it.model.isNotBlank() && token(it.model) == token(q) }?.let { return it }
+    hints.filter { it.model.isBlank() }.sortedByDescending { it.brand.length }
+        .firstOrNull { q.startsWith(it.brand + " ", ignoreCase = true) }?.let {
+            return IrSearchHint(it.brand, q.drop(it.brand.length).trim())
+        }
+    return IrSearchHint(canonicalBrand(q.substringBefore(' ')), q.substringAfter(' ', "").trim())
+}

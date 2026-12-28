@@ -53,12 +53,19 @@ class RemoteEntryPointsTest {
             }
         }
         compose.onNodeWithText("Автопоиск пульта").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("Модель (необязательно)").assertDoesNotExist()
+        compose.onNodeWithTag("ir-search").assertIsDisplayed()
+        compose.onNodeWithText("офлайн-вариантов", substring=true).assertDoesNotExist()
+        val auto = compose.onNodeWithText("Автопоиск пульта").fetchSemanticsNode().boundsInRoot
+        val manual = compose.onNodeWithText("Проверять по одному").fetchSemanticsNode().boundsInRoot
+        assertTrue(manual.top > auto.bottom)
         capture("pool-pairing-unknown.png")
-        compose.onNodeWithText("ТВ",substring=false).performClick()
-        compose.onNodeWithTag("brand-hint-DEXP").assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithText("Все устройства",substring=false).performClick()
+        compose.onNodeWithText("Телевизор",substring=false).performClick()
+        compose.onNodeWithTag("ir-search").performTextInput("dex")
+        compose.onNodeWithText("DEXP",substring=false).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("ir-search").assertTextContains("DEXP")
         compose.onNodeWithText("Автопоиск пульта").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithTag("ir-fallback").performScrollTo().assertIsDisplayed().assertTextContains("Точных кодов марки нет",substring=true)
+        compose.onNodeWithText("Точных кодов марки нет",substring=true).assertDoesNotExist()
         capture("pool-pairing-dexp.png")
     }
 

@@ -22,6 +22,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,7 +37,10 @@ import app.poolt.ir.IrCatalogEntry
 import app.poolt.ir.IrProfile
 import app.poolt.ir.UniversalIrCandidate
 import app.poolt.ir.discoveryCandidates
-import app.poolt.ir.universalCandidates
+import app.poolt.ir.irSearchHints
+import app.poolt.ir.matchingIrHints
+import app.poolt.ir.resolveIrHint
+import app.poolt.ir.IrSearchHint
 import kotlinx.coroutines.delay
 
 private val red = Color(0xFFE6263E)
@@ -100,7 +107,7 @@ fun DevicePickerContent(state: MainUiState, vm: MainViewModel) {
                 onClick = { vm.clearIrTrial(); advanced = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Другая техника и расширенные настройки",
+                Text("Другие устройства",
                     color = muted, fontSize = 14.sp)
             }
             Spacer(Modifier.height(22.dp))
@@ -159,18 +166,8 @@ private fun EasyWifiPicker(state: MainUiState, vm: MainViewModel) {
         if (!state.hasScannedWifi && !state.isScanning) vm.scan()
     }
 
-    Text(
-        "Найдём телевизор в вашей сети",
-        fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Color.White
-    )
-    Spacer(Modifier.height(8.dp))
-    Text(
-        "Включите ТВ и подключите телефон к тому же Wi-Fi.",
-        color = muted, fontSize = 15.sp, lineHeight = 21.sp
-    )
-    Spacer(Modifier.height(20.dp))
     PickerPrimary(
-        title = if (state.isScanning) "Поиск телевизоров…" else "Найти телевизор",
+        title = if (state.isScanning) "Поиск устройств…" else "Найти устройство",
         icon = Icons.Default.Wifi,
         enabled = !state.isScanning && !state.isPairing,
         loading = state.isScanning
@@ -286,7 +283,7 @@ private fun EasyWifiPicker(state: MainUiState, vm: MainViewModel) {
     ) {
         Icon(Icons.Default.HelpOutline, null, tint = red)
         Spacer(Modifier.width(10.dp))
-        Text("Телевизор не находится?",
+        Text("Подключить по IP",
             fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f))
         Icon(
@@ -296,11 +293,6 @@ private fun EasyWifiPicker(state: MainUiState, vm: MainViewModel) {
     }
     if (manualOpen) {
         Spacer(Modifier.height(8.dp))
-        Text(
-            "Проверьте Wi-Fi и разрешите управление с телефона в настройках ТВ.",
-            fontSize = 15.sp, lineHeight = 21.sp, color = muted
-        )
-        Spacer(Modifier.height(15.dp))
         OutlinedTextField(
             value = state.manualIp,
             onValueChange = vm::setManualIp,
@@ -374,8 +366,15 @@ private fun EasyDeviceRow(device: Device, state: MainUiState, vm: MainViewModel)
 private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
     var kind by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.deviceType?.name.orEmpty() else "") }
     val type = DeviceType.entries.firstOrNull { it.name == kind }
-    var brand by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.let { state.irUserBrands[it.id] ?: it.brand }.orEmpty() else "") }
-    var model by rememberSaveable { mutableStateOf(if (state.irPickerPrefill) state.selectedIrProfile?.id?.let { state.irUserModels[it] }.orEmpty() else "") }
+    val initialHint = state.selectedIrProfile?.takeIf { state.irPickerPrefill }?.let {
+        IrSearchHint(state.irUserBrands[it.id] ?: it.brand, state.irUserModels[it.id].orEmpty())
+    } ?: IrSearchHint("")
+    var query by rememberSaveable { mutableStateOf(initialHint.label) }
+    var selectedHint by remember { mutableStateOf<IrSearchHint?>(initialHint.takeIf { it.brand.isNotBlank() }) }
+    val hints = remember(state.irCatalog, state.irProfiles, kind) { irSearchHints(state.irProfiles, state.irCatalog, type) }
+    val hint = selectedHint ?: remember(hints, query) { resolveIrHint(hints, query) }
+    val brand = hint.brand
+    val model = hint.model
     var trialOptions by remember { mutableStateOf<List<UniversalIrCandidate>>(emptyList()) }
     var current by remember { mutableIntStateOf(0) }
     var started by remember { mutableStateOf(false) }
@@ -383,10 +382,8 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
     var auto by remember { mutableStateOf(false) }
     var exhausted by remember { mutableStateOf(false) }
     var lastTest by remember { mutableStateOf<RemoteCommand?>(null) }
-    var details by rememberSaveable { mutableStateOf(false) }
-    val exactOptions = remember(state.irCatalog, state.irProfiles, kind, brand, model) {
-        if (brand.isBlank()) emptyList() else universalCandidates(state.irProfiles,state.irCatalog,type,brand,model)
-    }
+    var typeMenu by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     val options = remember(state.irCatalog, state.irProfiles, kind, brand, model) {
         discoveryCandidates(state.irProfiles,state.irCatalog,type,brand,model)
     }
@@ -402,6 +399,7 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
         } else if (option.entry != null) vm.testIrEntry(option.entry, sendPowerAfterLoad = true)
     }
     fun start(automatic: Boolean) {
+        focusManager.clearFocus()
         trialOptions = if (automatic) options.distinctBy{it.scanKey} else options
         if(trialOptions.isEmpty())return
         started=true; current=0; auto=automatic; runTest(trialOptions.first())
@@ -439,63 +437,95 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
             fontSize=16.sp,color=Color(0xFFFFC0AD));return
     }
     if (!started) {
-        Text("Подбор пульта",fontSize=19.sp,fontWeight=FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Text("Можно не знать марку и модель. Выберите тип или оставьте «Любая».",color=muted,fontSize=14.sp)
-        Spacer(Modifier.height(8.dp))
-        val kinds = listOf("" to "Любая", "TV" to "ТВ", "AIR_CONDITIONER" to "Кондиционер", "AUDIO" to "Аудио",
+        val kinds = listOf("" to "Все устройства", "TV" to "Телевизор", "AIR_CONDITIONER" to "Кондиционер", "AUDIO" to "Аудио",
             "SOUNDBAR" to "Саундбар", "SET_TOP_BOX" to "Приставка", "MEDIA_PLAYER" to "Плеер", "PROJECTOR" to "Проектор",
             "FAN" to "Вентилятор", "AIR_PURIFIER" to "Очиститель", "LIGHTING" to "Свет", "CAMERA" to "Камера", "GAME_CONSOLE" to "Консоль", "OTHER" to "Другое")
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            kinds.forEach { (value,label)->FilterChip(selected=kind==value,onClick={kind=value;reset()},label={Text(label,fontSize=13.sp)}) }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (type==DeviceType.TV) Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                listOf("Любая марка","DEXP","LG","Samsung","Sony","Philips","Haier","TCL","Hisense","Xiaomi").forEach { label ->
-                    FilterChip(selected=if(label=="Любая марка")brand.isBlank() else brand.equals(label,true),onClick={brand=if(label=="Любая марка")"" else label;reset()},label={Text(label)},modifier=Modifier.testTag("brand-hint-$label"))
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .clip(RoundedCornerShape(16.dp)).background(tile)
+                    .clickable { typeMenu = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Devices, null, tint = muted)
+                Spacer(Modifier.width(12.dp))
+                Text(kinds.firstOrNull { it.first == kind }?.second ?: "Все устройства",
+                    modifier = Modifier.weight(1f), fontSize = 17.sp)
+                Icon(Icons.Default.KeyboardArrowDown, "Тип устройства", tint = muted)
+            }
+            DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false },
+                modifier = Modifier.heightIn(max = 350.dp)) {
+                kinds.forEach { (value, label) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        kind = value; typeMenu = false; selectedHint = null; reset()
+                    })
                 }
             }
-        if (brand.isNotBlank()) Text(
-            if (exactOptions.isEmpty()) "Точных кодов марки нет — подберём совместимые из всей категории."
-            else "Сначала коды выбранной марки, затем совместимые варианты.",
-            modifier=Modifier.testTag("ir-fallback"),color=muted,fontSize=13.sp)
-        val localCount=options.filter{it.profile!=null}.distinctBy{it.scanKey}.size
-        Text("$localCount офлайн-вариантов · ${options.size} всего",fontSize=13.sp,color=muted)
-        Spacer(Modifier.height(6.dp))
-        PickerPrimary("Автопоиск пульта",Icons.Default.Search,enabled=options.isNotEmpty()){start(true)}
-        OutlinedButton(onClick={start(false)},enabled=options.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("Проверять по одному")}
-        Text("Направьте ИК-порт только на нужное устройство. Остановите поиск сразу при реакции.",color=muted,fontSize=13.sp)
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick={details=!details},modifier=Modifier.fillMaxWidth()){Text(if(details)"Скрыть марку и модель" else "Уточнить марку или модель (необязательно)")}
-        if(details) {
-            OutlinedTextField(value=brand,onValueChange={brand=it;reset()},modifier=Modifier.fillMaxWidth(),label={Text("Марка (необязательно)")},singleLine=true)
+        }
+        Spacer(Modifier.height(20.dp))
+        OutlinedTextField(
+            value = query, onValueChange = { query = it; selectedHint = null; reset() },
+            modifier = Modifier.fillMaxWidth().testTag("ir-search"),
+            placeholder = { Text("Марка или модель") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = { if (query.isNotBlank()) IconButton(onClick = {
+                query = ""; selectedHint = null; reset()
+            }) { Icon(Icons.Default.Clear, "Очистить поиск") } },
+            singleLine = true, shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() })
+        )
+        val suggestions = remember(hints, query, selectedHint) {
+            if (selectedHint != null) emptyList() else matchingIrHints(hints, query)
+        }
+        if (suggestions.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value=model,onValueChange={model=it;reset()},modifier=Modifier.fillMaxWidth(),label={Text("Модель (необязательно)")},singleLine=true)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(tile)) {
+                suggestions.forEach { option ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                        selectedHint = option; query = option.label; reset(); focusManager.clearFocus()
+                    }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(option.label, Modifier.weight(1f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Default.ChevronRight, null, tint = muted)
+                    }
+                }
+            }
         }
-        if(options.isEmpty()) {
-            Text("Для этого типа пока нет кодов. Выберите «Любая» или обновите каталог.",color=muted,fontSize=14.sp)
-            if(type!=null) TextButton(onClick={kind="";reset()}){Text("Искать по всем типам")}
+        Spacer(Modifier.height(28.dp))
+        PickerPrimary("Автопоиск пульта", Icons.Default.Search, enabled = options.isNotEmpty()) { start(true) }
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(onClick = { start(false) }, enabled = options.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Проверять по одному") }
+        if (options.isEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            Text("Нет доступных кодов", color = muted, fontSize = 14.sp)
+            if (type != null) TextButton(onClick = { kind = ""; reset() }) { Text("Все устройства") }
+            TextButton(onClick = vm::loadWorldwideIrCatalog, enabled = !state.isLoadingIrCatalog) { Text("Обновить каталог") }
         }
-        TextButton(onClick=vm::loadWorldwideIrCatalog){Text(if(state.isLoadingIrCatalog)"Обновление…" else "Обновить каталог")}
     } else {
         Row(verticalAlignment=Alignment.CenterVertically){
             Column(Modifier.weight(1f)){
                 Text(candidate?.brand.orEmpty(),fontWeight=FontWeight.SemiBold,fontSize=20.sp)
                 Text(candidate?.label.orEmpty(),fontSize=13.sp,color=muted,maxLines=2,overflow=TextOverflow.Ellipsis)
-                Text("Вариант ${current+1} из ${trialOptions.size}",fontSize=13.sp,color=muted)
             }
             TextButton(onClick={reset()}){Text("Назад",color=muted)}
         }
         Spacer(Modifier.height(16.dp))
         if(auto){
-            Text("Ищем… Пульт не получает ответ автоматически.",color=muted,fontSize=14.sp)
-            PickerPrimary("Стоп — устройство отреагировало",Icons.Default.Check,enabled=matched&&state.irPowerTestSent){auto=false;confirmed=true}
-            OutlinedButton(onClick={auto=false;if(state.isTestingIr)vm.clearIrTrial()},modifier=Modifier.fillMaxWidth()){Text("Пауза")}
+            Text("Направьте телефон на устройство",color=muted,fontSize=14.sp)
+            Spacer(Modifier.height(16.dp))
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(20.dp))
+            PickerPrimary("Устройство отреагировало",Icons.Default.Check,enabled=matched&&state.irPowerTestSent){auto=false;confirmed=true}
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(onClick={auto=false;if(state.isTestingIr)vm.clearIrTrial()},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Пауза")}
         }else{
             Text(if(confirmed)"Устройство реагирует!" else if(exhausted)"Варианты закончились" else "Устройство отреагировало?",fontSize=22.sp,fontWeight=FontWeight.Bold)
             if(!confirmed){
+                Spacer(Modifier.height(16.dp))
                 PickerPrimary(if(state.isTestingIr)"Подготавливаем сигнал…" else "Повторить питание",Icons.Default.PowerSettingsNew,enabled=!state.isTestingIr&&candidate!=null,loading=state.isTestingIr){runTest(candidate)}
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                     Button(onClick={confirmed=true},enabled=matched&&state.irPowerTestSent&&!state.isTestingIr,modifier=Modifier.weight(1f)){Text("Да, работает")}
                     OutlinedButton(onClick={next()},enabled=!state.isTestingIr&&!exhausted,modifier=Modifier.weight(1f)){Text("Нет, дальше")}
                 }
@@ -505,7 +535,6 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
             }else{
                 state.irTrialProfile?.takeIf{matched}?.let { profile ->
                     if(profile.climate!=null){
-                        Text("Проверьте выключение, температуру и нужный режим. Команды отправляются только по нажатию.",fontSize=14.sp,color=muted)
                         ClimateRemoteControls(profile,vm,trial=true)
                     }else IrCheckControls(profile,state.irChecks[profile.id].orEmpty(),lastTest,
                         onSend={cmd->lastTest=cmd;vm.sendIrTestCommand(cmd)},onAnswer={cmd,works->vm.recordIrCheck(profile.id,cmd,works);lastTest=null})
@@ -519,6 +548,9 @@ private fun EasyIrPicker(state: MainUiState, vm: MainViewModel) {
                 }
             }
         }
-        if(!state.isTestingIr&&state.irTestMessage.isNotBlank())Text(state.irTestMessage,fontSize=13.sp,color=muted)
+        if(!state.isTestingIr&&!state.irPowerTestSent&&state.irTestMessage.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text(state.irTestMessage,fontSize=13.sp,color=muted)
+        }
     }
 }
