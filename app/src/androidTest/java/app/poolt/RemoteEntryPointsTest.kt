@@ -25,9 +25,12 @@ class RemoteEntryPointsTest {
     @get:Rule val compose = createComposeRule()
 
     private fun capture(name: String) {
+        compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val output = File(instrumentation.targetContext.getExternalFilesDir(null), name)
-        instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
+        instrumentation.waitForIdleSync()
+        Thread.sleep(500) // wait for the real Android compositor, including sheet animations
+        val output = File(instrumentation.targetContext.filesDir, name)
+        requireNotNull(instrumentation.uiAutomation.takeScreenshot()).let { bitmap ->
             output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
         }
@@ -48,17 +51,30 @@ class RemoteEntryPointsTest {
         val profile = IrProfile("test","LG","Example",DeviceType.TV,38000,
             IrProtocolType.NEC,1,-1,mapOf(RemoteCommand.POWER to 1))
         compose.setContent {
-            MaterialTheme(colorScheme=darkColorScheme()) {
-                DevicePickerContent(MainUiState(irAvailable=true,irProfiles=listOf(profile)),vm)
+            MaterialTheme(colorScheme=darkColorScheme(
+                primary=androidx.compose.ui.graphics.Color(0xFFE6263E),
+                onSurface=androidx.compose.ui.graphics.Color.White
+            )) {
+                androidx.compose.material3.Surface(color=androidx.compose.ui.graphics.Color(0xFF17171B),
+                    contentColor=androidx.compose.ui.graphics.Color.White) {
+                    DevicePickerContent(MainUiState(irAvailable=true,irProfiles=listOf(profile)),vm)
+                }
             }
         }
         compose.onNodeWithText("Автопоиск пульта").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("Модель (необязательно)").assertDoesNotExist()
+        compose.onNodeWithTag("ir-search").assertIsDisplayed()
+        compose.onNodeWithText("офлайн-вариантов", substring=true).assertDoesNotExist()
+        val auto = compose.onNodeWithText("Автопоиск пульта").fetchSemanticsNode().boundsInRoot
+        val manual = compose.onNodeWithText("Проверять по одному").fetchSemanticsNode().boundsInRoot
+        assertTrue(manual.top > auto.bottom)
         capture("pool-pairing-unknown.png")
-        compose.onNodeWithText("ТВ",substring=false).performClick()
-        compose.onNodeWithTag("brand-hint-DEXP").assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithText("Все устройства",substring=false).performClick()
+        compose.onNodeWithText("Телевизор",substring=false).performClick()
+        compose.onNodeWithTag("ir-search").performTextInput("dex")
+        compose.onNodeWithText("DEXP",substring=false).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("ir-search").assertTextContains("DEXP")
         compose.onNodeWithText("Автопоиск пульта").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithTag("ir-fallback").performScrollTo().assertIsDisplayed().assertTextContains("Точных кодов марки нет",substring=true)
+        compose.onNodeWithText("Точных кодов марки нет",substring=true).assertDoesNotExist()
         capture("pool-pairing-dexp.png")
     }
 
@@ -69,8 +85,9 @@ class RemoteEntryPointsTest {
         capture("pool-remote-fixed.png")
         compose.onNodeWithText("Цифры и медиакнопки").performClick()
         compose.onNodeWithText("Клавиатура пульта").assertIsDisplayed()
-        compose.onNodeWithText("1",substring=false).assertExists()
-        compose.onNodeWithText("▶/Ⅱ",substring=false).assertExists()
+        compose.onNodeWithText("1",substring=false).assertIsDisplayed()
+        compose.onNodeWithText("0",substring=false).assertIsDisplayed()
+        compose.onNodeWithText("▶/Ⅱ",substring=false).assertIsDisplayed()
         capture("pool-keypad-fixed.png")
     }
 }
