@@ -26,8 +26,8 @@ class RemoteEntryPointsTest {
 
     private fun capture(name: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val output = File(instrumentation.targetContext.getExternalFilesDir(null), name)
-        instrumentation.uiAutomation.takeScreenshot()?.let { bitmap ->
+        val output = File(instrumentation.targetContext.filesDir, name)
+        requireNotNull(instrumentation.uiAutomation.takeScreenshot()).let { bitmap ->
             output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bitmap.recycle()
         }
